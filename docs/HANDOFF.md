@@ -133,7 +133,7 @@ Stage 0 was proved in test mode (results in the task doc).
 **Order to release:**
 1. ✅ Apply `0094` (done 2026-11-30).
 2. ✅ Deploy.
-3. ✅ Clear the existing mechanics (done 2026-11-30: Stripe links reset, set offline; accounts kept). Each mechanic now re-onboards from Payouts.
+3. ✅ Clear the existing mechanics (done 2026-11-30: all mechanic and customer test accounts, their logins and all 3 bookings permanently deleted; only the 3 admins remain). Mechanics sign up and onboard afresh.
 4. Run book → accept → complete → refund.
 
 **Apps:** customer app (setup-mode sheet, `stripeSetupIntentId`, bank-check step for quotes and revisions, "Approve your payment" banner) and mechanic app (card-not-authorised warning, payout wording). Both have the new columns in their types. Build steps and a test checklist are in each app's `docs/crm-task-88.md` (customer `4674fc2`, mechanic `cc9bc3c`): pull, `npm run db:types`, then the EAS build (build 13). ✅ Done 2026-11-30: `db:types` no diff, typecheck clean, build 13 of both apps submitted to TestFlight and Play internal. Old app builds can't check out (they present a PaymentIntent sheet for a SetupIntent); fine while not live.
