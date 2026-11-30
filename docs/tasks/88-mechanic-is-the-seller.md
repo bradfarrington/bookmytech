@@ -1,6 +1,6 @@
 # Task 88: The mechanic is the seller (Stripe direct charges, hold on acceptance)
 
-**Status:** 📝 Spec, not started (2026-11-30). Waiting for Brad's review and the accountant's check on the model. Stage 0 (Stripe test-mode proof) comes before any code.
+**Status:** 📝 Spec, not started (2026-11-30). Brad's decisions (A)–(C) taken 2026-11-30; waiting for the accountant's check on the model. Stage 0 (Stripe test-mode proof) comes before any code.
 
 ## Why (Brad, 2026-11-30)
 
@@ -55,7 +55,11 @@ In the accept path (`lib/dispatch`, web and `POST /mechanic/offers/[id]/accept`)
    - `requires_capture` → the job is the mechanic's, exactly as accepting is today. Store the intent id and the account id on the booking.
    - **Bank wants the customer to approve it** (`requires_action` / `authentication_required`) → the booking moves to a new waiting state, and the customer gets an email, SMS and push: "Confirm your payment so <mechanic> can come out". They approve it on a page or app screen (`confirmCardPayment` against the mechanic's account, using `stripeAccount`). On success the job is confirmed to the mechanic.
    - **Declined** → the customer is asked to update their card. The job isn't confirmed to the mechanic.
-   - *Open question (A):* while it waits, does the job stay with the mechanic who accepted, or go back to the pool? And how long before it's cancelled?
+   - **Decision (A), Brad 2026-11-30: the job stays with the mechanic who accepted.** The authorisation must still happen. Meanwhile:
+     - The mechanic's job (web and mechanic app) shows a warning: **"The customer's card hasn't been authorised yet"**. It comes with a one-tap way to message the customer, using the existing booking messages.
+     - The banner clears itself once the customer approves.
+     - Proposed, to confirm with Brad: the mechanic can't **start the journey** until the hold is in place.
+     - Proposed, to confirm with Brad: if it's still not authorised **2 hours before the slot**, the booking is cancelled and both sides are told.
 4. The **statement descriptor** is the mechanic's account's, so it shows their business name. Set it from the business name at onboarding (`settings.payments.statement_descriptor`, max 22 characters).
 
 ### 3. Completion: capture and split
@@ -86,7 +90,7 @@ Follow-on quotes, job revisions, custom quotes and the on-site fee become **dire
 
 ### 6. Refunds, disputes, debts
 
-- **Refund:** `refunds.create({ payment_intent, refund_application_fee }, { stripeAccount })`. The customer is refunded straight away and it comes out of the mechanic's Stripe balance. *Open question (B):* on a full refund for a bad job, does BMT also hand back its commission (`refund_application_fee: true`), or keep it?
+- **Refund:** `refunds.create({ payment_intent, refund_application_fee }, { stripeAccount })`. The customer is refunded straight away and it comes out of the mechanic's Stripe balance. **Decision (B), Brad 2026-11-30:** the customer gets the full amount back. The whole refund is recovered from the mechanic, so BMT keeps its commission (`refund_application_fee: false`). On a £240 job: the customer is refunded £240, and a mechanic whose balance was £0 goes to **−£240**, recovered from their future jobs.
 - **Debt:** if the mechanic's balance goes negative, Stripe recovers it from their future payments. Our `mechanic_ledger` still records it so the app shows it. Where BMT itself is owed (a top-up it shouldn't have paid, a clawback recorded against the ledger), recover it by adding it to the application fee on the mechanic's next capture (§3), capped so the mechanic is never left with less than Stripe's fee.
 - **Chargebacks** land on the mechanic's account and debit their balance. Admin still handles the evidence.
 - **Platform backstop:** on Express accounts, if a mechanic leaves owing money and never takes another job, Stripe recovers it from the platform. The mechanic terms must let BMT chase that debt.
@@ -94,7 +98,7 @@ Follow-on quotes, job revisions, custom quotes and the on-site fee become **dire
 
 ### 7. Mechanic onboarding
 
-- Request the **`card_payments`** capability as well as `transfers` (direct charges need it). Existing connected accounts are updated and may be asked for more details. The mechanic sees that in the existing payout setup (web and mechanic app) via the same Stripe-hosted link.
+- Request the **`card_payments`** capability as well as `transfers` (direct charges need it). Existing mechanics are cleared and re-onboard from scratch (decision C), so there are no old accounts to upgrade. Stripe asks for the extra details in the existing payout setup (web and mechanic app) via the same Stripe-hosted link.
 - A **business name for statements** (pre-filled from Stripe onboarding, editable, 5–22 characters), stored on `mechanics` and pushed to the account's statement descriptor.
 - A mechanic **can't accept jobs** until `card_payments` is active. Dispatch eligibility already checks `payouts_enabled`; it also checks `charges_enabled`.
 
@@ -157,7 +161,8 @@ BMT is a service, not the supplier, so customer-facing copy never says "Pay" and
 
 - [ ] Accept path copies the card and places the hold on the mechanic's account.
 - [ ] The new waiting state, plus customer notifications (email, SMS, push) and the "confirm your payment" page and app screen.
-- [ ] Declined card: customer asked to update their card; job handled per open question (A).
+- [ ] Declined card or approval needed: the customer is asked to update or approve the card, and the job stays with the accepting mechanic.
+- [ ] Mechanic job warning "card not authorised yet" with a message-the-customer button (web + mechanic app); clears on approval.
 - [ ] Dispatch requires `charges_enabled`.
 
 ### Stage 3: Capture and split
@@ -173,7 +178,7 @@ BMT is a service, not the supplier, so customer-facing copy never says "Pay" and
 
 ### Stage 5: Onboarding, receipts, wording
 
-- [ ] `card_payments` requested on new and existing accounts; statement-descriptor field.
+- [ ] `card_payments` requested on every new account (old mechanics cleared, decision C); statement-descriptor field.
 - [ ] Receipt and confirmation emails name the mechanic as supplier; mechanic commission statement.
 - [ ] T&Cs updated (wording from Brad / accountant).
 
@@ -202,8 +207,8 @@ Not live yet, so no old builds to protect (see memory "Not live yet"), but these
 - `mechanics.statement_descriptor`, `mechanics.charges_enabled`.
 - Quote and revision hold rows record `stripe_account_id`.
 
-## Open questions for Brad
+## Decisions on the open questions (Brad, 2026-11-30)
 
-- **(A)** While a hold waits for the customer to approve it, does the job stay with the mechanic who accepted, or go back to the pool? And how long until it's cancelled?
-- **(B)** On a full refund, does BMT hand back its commission too, or keep it?
-- **(C)** Existing mechanics: switch everyone at once (not live, so the simplest option), or let both models run side by side? Recommendation: at once.
+- **(A)** The job stays with the mechanic who accepted. The mechanic sees a "card not authorised yet" warning on the job and can message the customer (§2). *Still to confirm:* whether the journey is blocked until the hold is in place, and the cut-off (proposed: 2 hours before the slot).
+- **(B)** Full refund to the customer. The whole amount is recovered from the mechanic's balance, which can go negative, and BMT keeps its commission (§6).
+- **(C)** Still testing, so **the existing mechanics are cleared and everyone onboards from scratch** under the new setup. Nothing runs side by side; no migration of old connected accounts. Clearing the list is done at build time, with Brad's go-ahead at that moment.
