@@ -10,6 +10,15 @@ import { createAdminClient } from "@/lib/supabase/admin";
 // cookie session or a bearer token, and passes the id in. Everything here runs
 // on the service role: `stripe_account_id` and the capability flags are not
 // writable by the mechanic's own session (migration 0081).
+//
+// ERRORS ARE FOR THE MECHANIC. Whatever `error` says lands on their screen
+// verbatim (the website toasts it, the app's routes pass a sentence through),
+// so it is never Stripe's or Postgres's own text — that goes to the log. Stripe
+// in particular answers in developer prose (e.g. "Stripe no longer recommends
+// Accounts v1…", which a new platform gets until Accounts v1 support is on).
+
+const START_FAILED = "We couldn't start your payouts setup. Please try again in a moment.";
+const REFRESH_FAILED = "We couldn't check your payouts status. Please try again in a moment.";
 
 export type StartOnboardingResult = { ok: true; url: string } | { ok: false; error: string };
 
@@ -26,8 +35,9 @@ export async function startStripeOnboardingFor(
   let connect: typeof import("@/lib/stripe/connect");
   try {
     connect = await import("@/lib/stripe/connect");
-  } catch {
-    return { ok: false, error: "Payments aren't configured. Add STRIPE_SECRET_KEY." };
+  } catch (err) {
+    console.error("[stripe-onboarding] Stripe not configured (STRIPE_SECRET_KEY?)", err);
+    return { ok: false, error: START_FAILED };
   }
 
   const admin = createAdminClient();
@@ -45,14 +55,17 @@ export async function startStripeOnboardingFor(
         .from("mechanics")
         .update({ stripe_account_id: accountId, updated_at: new Date().toISOString() })
         .eq("id", mechanic.userId);
-      if (error) return { ok: false, error: error.message };
+      if (error) {
+        console.error("[stripe-onboarding] saving account id failed", mechanic.userId, accountId, error.message);
+        return { ok: false, error: START_FAILED };
+      }
     }
 
     const url = await connect.createOnboardingLink(accountId, urls);
     return { ok: true, url };
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Couldn't set up payouts. Please try again.";
-    return { ok: false, error: message };
+    console.error("[stripe-onboarding] start failed", mechanic.userId, err);
+    return { ok: false, error: START_FAILED };
   }
 }
 
@@ -70,8 +83,9 @@ export async function refreshStripeStatusFor(userId: string): Promise<RefreshStr
   let connect: typeof import("@/lib/stripe/connect");
   try {
     connect = await import("@/lib/stripe/connect");
-  } catch {
-    return { ok: false, error: "Payments aren't configured." };
+  } catch (err) {
+    console.error("[stripe-onboarding] Stripe not configured (STRIPE_SECRET_KEY?)", err);
+    return { ok: false, error: REFRESH_FAILED };
   }
 
   const admin = createAdminClient();
@@ -120,7 +134,7 @@ export async function refreshStripeStatusFor(userId: string): Promise<RefreshStr
     revalidatePath("/mechanic/jobs");
     return { ok: true, payoutsEnabled: flags.payoutsEnabled, hasAccount: true };
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Couldn't refresh payout status. Please try again.";
-    return { ok: false, error: message };
+    console.error("[stripe-onboarding] refresh failed", userId, err);
+    return { ok: false, error: REFRESH_FAILED };
   }
 }

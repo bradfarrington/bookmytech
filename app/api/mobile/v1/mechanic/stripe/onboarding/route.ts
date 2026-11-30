@@ -45,8 +45,8 @@ export async function POST(request: Request): Promise<Response> {
     { returnUrl: bounce, refreshUrl: bounce },
   );
   if (!result.ok) {
-    // The core's message can be Stripe's own — fine on the website's console,
-    // not for a mechanic's screen.
+    // The core already logged Stripe's own text and returns a sentence; this
+    // route keeps its own wording so the app's contract doesn't move with it.
     console.error("[mechanic/stripe/onboarding] failed", result.error);
     return apiError("We couldn't start your payouts setup. Please try again in a moment.", 500);
   }
