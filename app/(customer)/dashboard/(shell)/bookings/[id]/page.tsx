@@ -44,6 +44,8 @@ import {
 import { RescheduleRequestCard } from "../../_home/reschedule-request-card";
 import { WaitingCard } from "../../_home/waiting-on-you";
 import { LiveLocation } from "./_components/live-location";
+import { ApprovePaymentCard } from "./_components/approve-payment-card";
+import { listSavedCards } from "@/lib/payments/saved-cards";
 import { ParkingLabel } from "./_components/parking-label";
 
 // One booking (Task 48; mockup 04 "Booking · En route" and "Booking · Quote
@@ -62,6 +64,18 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
 
   const booking = await loadCustomerBooking({ userId: user.id, email: user.email ?? null }, id);
   if (!booking) notFound();
+
+  // Task 88: the hold is placed in the mechanic's name when they accept. When
+  // the bank wanted the customer to approve it (or declined it), ask them here.
+  const { data: hold } = await createAdminClient()
+    .from("bookings")
+    .select("payment_hold_status, stripe_payment_method_id")
+    .eq("id", id)
+    .maybeSingle();
+  const holdNeedsCustomer =
+    (hold?.payment_hold_status === "needs_customer" || hold?.payment_hold_status === "failed") &&
+    !["completed", "cancelled"].includes(booking.status);
+  const savedCards = holdNeedsCustomer ? await listSavedCards(user.id) : null;
 
   const now = new Date();
   const meta = bookingStatusMeta(booking.status);
@@ -169,6 +183,23 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
             Your job has gone out to vetted mechanics near you, and the first to accept takes it. You&apos;ll get an
             email the moment one does.
           </Notice>
+        )}
+
+        {holdNeedsCustomer && (
+          <ApprovePaymentCard
+            bookingId={booking.id}
+            mechanicName={mechanic?.name ?? "Your mechanic"}
+            declined={hold?.payment_hold_status === "failed"}
+            cards={
+              savedCards?.ok
+                ? savedCards.cards.map((c) => ({
+                    id: c.id,
+                    label: `${c.brand.charAt(0).toUpperCase()}${c.brand.slice(1)} ending ${c.last4}`,
+                  }))
+                : []
+            }
+            defaultCardId={(hold?.stripe_payment_method_id as string | null) ?? null}
+          />
         )}
 
         {waiting.map((item) => (

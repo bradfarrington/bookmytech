@@ -10,7 +10,7 @@ import { cancelFeeTiers } from "@/lib/bookings/manage-booking";
 import { getOnSiteDiagnosticFeePence } from "@/lib/pricing/calculate";
 import { loadQuotesForBooking, quoteMoney } from "@/lib/quotes/load";
 import { splitCommission } from "@/lib/quotes/pricing";
-import { chargeIdOf, payoutToMechanic } from "@/lib/payments/payout";
+import { chargeIdOf, directSplit, payoutToMechanic, settleDirectPayout } from "@/lib/payments/payout";
 import { formatJobNumber } from "@/lib/utils";
 import type { BookingRepairRow } from "@/lib/bookings/repair-lines";
 import { loadRevision, loadRevisionsForBooking, revisionMoney, type RevisionView } from "./load";
@@ -39,6 +39,7 @@ import type { QuoteLineInput } from "@/lib/quotes/pricing";
 import { notifyCustomerJobEndedOnSite, notifyCustomerRevisionSent, type RevisionBookingContact } from "./notify";
 import { refuse, type MechanicRefusal } from "@/lib/mechanics/refusal";
 import type { QuoteView } from "@/lib/quotes/load";
+import { releaseHold, stripeOrNull } from "@/lib/payments/mechanic-hold";
 
 // The mechanic's side of a revision (Task 37). Called from the mechanic Server
 // Actions (app/actions/job-revisions.ts), which resolve the mechanic from the
@@ -64,7 +65,7 @@ export type EndOnSiteResult =
   | MechanicRefusal;
 
 const BOOKING_COLUMNS =
-  "id, job_number, status, mechanic_id, customer_id, customer_email, customer_name, customer_phone, vehicle_reg, repair_node_id, repair_description, service_duration_hours, vehicle_raw_duration_hours, combine_source, engine_oil_litres, engine_oil_price_per_litre_pence, engine_oil_source, hourly_rate_pence, commission_rate, base_price_pence, parts_price_pence, total_pence, platform_fee_pence, mechanic_payout_pence, stripe_payment_intent_id, payment_mode";
+  "id, job_number, status, mechanic_id, customer_id, customer_email, customer_name, customer_phone, vehicle_reg, repair_node_id, repair_description, service_duration_hours, vehicle_raw_duration_hours, combine_source, engine_oil_litres, engine_oil_price_per_litre_pence, engine_oil_source, hourly_rate_pence, commission_rate, base_price_pence, parts_price_pence, total_pence, platform_fee_pence, mechanic_payout_pence, stripe_payment_intent_id, stripe_account_id, payment_mode";
 
 type RevisionBooking = RevisionBookingContact & {
   status: string;
@@ -85,6 +86,7 @@ type RevisionBooking = RevisionBookingContact & {
   platform_fee_pence: number | null;
   mechanic_payout_pence: number | null;
   stripe_payment_intent_id: string | null;
+  stripe_account_id: string | null;
   payment_mode: string | null;
 };
 
@@ -406,9 +408,9 @@ export async function withdrawRevision(mechanicId: string, revisionId: string): 
 /** Release the difference hold (draft or started) when a revision stops being open. */
 export async function withdrawHoldQuote(admin: ReturnType<typeof createAdminClient>, revision: Pick<RevisionView, "holdQuoteId">): Promise<void> {
   if (!revision.holdQuoteId) return;
-  const { data: quote } = await admin.from("job_quotes").select("id, status, stripe_payment_intent_id").eq("id", revision.holdQuoteId).maybeSingle();
+  const { data: quote } = await admin.from("job_quotes").select("id, status, stripe_payment_intent_id, stripe_account_id").eq("id", revision.holdQuoteId).maybeSingle();
   if (!quote || quote.status === "approved" || quote.status === "withdrawn") return;
-  if (quote.stripe_payment_intent_id) await cancelIntentQuietly(quote.stripe_payment_intent_id);
+  if (quote.stripe_payment_intent_id) await cancelIntentQuietly(quote.stripe_payment_intent_id, quote.stripe_account_id);
   await admin
     .from("job_quotes")
     .update({ status: "withdrawn", responded_at: new Date().toISOString(), updated_at: new Date().toISOString() })
@@ -457,22 +459,33 @@ export async function endJobOnSite(
   }
   let charged = 0;
   let chargeId: string | null = null;
+  // Task 88: a hold on the mechanic's own account takes BMT's commission as
+  // the application fee in the same capture.
+  const account = booking.stripe_account_id ?? null;
+  let split: Awaited<ReturnType<typeof directSplit>> | null = null;
   if (booking.stripe_payment_intent_id && stripe) {
     try {
-      const current = await stripe.paymentIntents.retrieve(booking.stripe_payment_intent_id);
+      const opts = account ? { stripeAccount: account } : undefined;
+      const current = await stripe.paymentIntents.retrieve(booking.stripe_payment_intent_id, {}, opts);
       if (current.status === "succeeded") {
         charged = current.amount_received;
         chargeId = chargeIdOf(current);
       } else if (current.status === "canceled") {
         charged = 0;
       } else if (feePence > 0) {
-        const intent = await stripe.paymentIntents.capture(booking.stripe_payment_intent_id, {
-          amount_to_capture: Math.min(feePence, current.amount),
-        });
+        const toCapture = Math.min(feePence, current.amount);
+        if (account) {
+          split = await directSplit(admin, mechanicId, toCapture, feePayout(toCapture, Number(booking.commission_rate ?? 0.15)).mechanicPayoutPence);
+        }
+        const intent = await stripe.paymentIntents.capture(
+          booking.stripe_payment_intent_id,
+          { amount_to_capture: toCapture, ...(split && split.applicationFeePence > 0 ? { application_fee_amount: split.applicationFeePence } : {}) },
+          opts,
+        );
         charged = intent.amount_received;
         chargeId = chargeIdOf(intent);
       } else {
-        await stripe.paymentIntents.cancel(booking.stripe_payment_intent_id);
+        await stripe.paymentIntents.cancel(booking.stripe_payment_intent_id, {}, opts);
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Payment error";
@@ -538,7 +551,23 @@ export async function endJobOnSite(
     // Paid out like any job: the fee minus the booking's commission.
     const gross = feePayout(charged, Number(booking.commission_rate ?? 0.15)).mechanicPayoutPence;
     payoutPence = gross;
-    await payoutToMechanic({
+    if (account) {
+      const settled = split ?? (await directSplit(admin, mechanicId, charged, gross));
+      await settleDirectPayout({
+        admin,
+        stripe,
+        bookingId: booking.id,
+        mechanicId,
+        account,
+        grossPence: gross,
+        mechanicNetPence: settled.mechanicNetPence,
+        recoveredPence: settled.recoveredPence,
+        topUpPence: settled.topUpPence,
+        description: `Job ${formatJobNumber(booking.job_number)} ${feeLabel.toLowerCase()}`,
+        actorId: mechanicId,
+        actorRole: "mechanic",
+      });
+    } else await payoutToMechanic({
       admin,
       stripe,
       bookingId: booking.id,
@@ -767,12 +796,7 @@ export async function searchJobCatalogue(
   };
 }
 
-async function cancelIntentQuietly(paymentIntentId: string): Promise<void> {
-  try {
-    const { stripe } = await import("@/lib/stripe/server");
-    const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
-    if (intent.status !== "canceled" && intent.status !== "succeeded") await stripe.paymentIntents.cancel(paymentIntentId);
-  } catch {
-    // No keys (dev), or already gone — nothing to release.
-  }
+async function cancelIntentQuietly(paymentIntentId: string, account: string | null = null): Promise<void> {
+  // Task 88: a hold on the mechanic's account is released there.
+  await releaseHold(await stripeOrNull(), paymentIntentId, account);
 }

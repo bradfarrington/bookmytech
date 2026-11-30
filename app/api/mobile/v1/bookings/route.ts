@@ -64,6 +64,8 @@ interface BookingBody {
   parkingType?: unknown;
   specialInstructions?: unknown;
   stripePaymentIntentId?: unknown;
+  /** ADDITIVE (Task 88): the confirmed SetupIntent from checkout (the card is saved; nothing is held). */
+  stripeSetupIntentId?: unknown;
   paymentMode?: unknown;
   creditAppliedPence?: unknown;
   /** Rebook "same mechanic if available" — optional, a mechanic id. */
@@ -129,6 +131,7 @@ export async function POST(request: Request): Promise<Response> {
   const specialInstructions = asString(body.specialInstructions);
   const paymentMode = asString(body.paymentMode);
   const stripePaymentIntentId = asString(body.stripePaymentIntentId);
+  const stripeSetupIntentId = asString(body.stripeSetupIntentId);
   const preferredMechanicId = asString(body.preferredMechanicId);
   const quoteId = asString(body.quoteId);
 
@@ -164,7 +167,7 @@ export async function POST(request: Request): Promise<Response> {
 
   // 'preauth' without the confirmed hold would write a booking with no money
   // behind it — there'd be nothing to capture when the job completes.
-  if (paymentMode === "preauth" && !stripePaymentIntentId) {
+  if (paymentMode === "preauth" && !stripePaymentIntentId && !stripeSetupIntentId) {
     return apiError("Your payment hasn't been confirmed yet. Please try again.", 400);
   }
 
@@ -199,6 +202,7 @@ export async function POST(request: Request): Promise<Response> {
     // than stamped onto a booking that has nothing to capture.
     stripePaymentIntentId:
       paymentMode === "preauth" ? stripePaymentIntentId : undefined,
+    stripeSetupIntentId: paymentMode === "preauth" ? stripeSetupIntentId || undefined : undefined,
     paymentMode,
     creditAppliedPence,
     // "Book again with the same mechanic". Lands as bookings.preferred_mechanic_id,

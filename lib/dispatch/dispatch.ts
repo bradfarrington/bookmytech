@@ -136,6 +136,9 @@ export async function dispatchBooking(bookingId: string): Promise<DispatchResult
     .from("mechanics")
     .select("id, base_postcode, service_radius_miles, is_suspended, suspended_until")
     .eq("status", "online")
+    // Task 88: the job is paid on the mechanic's own Stripe account, so only a
+    // mechanic whose account can take card payments is offered it.
+    .eq("stripe_charges_enabled", true)
     .not("approved_at", "is", null);
 
   if (!mechanics?.length) return { offered: 0, usedFallback: false };

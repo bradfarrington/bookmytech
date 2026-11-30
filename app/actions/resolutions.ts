@@ -17,6 +17,7 @@ import {
   updateResolutionStatusFor,
   type OpenCaseInput,
 } from "@/lib/resolutions/core";
+import { releaseBookingHoldForReassign } from "@/lib/payments/booking-hold";
 
 export type ResolutionResult = { ok: true; caseId: string } | { ok: false; error: string };
 export type SimpleResult = { ok: true } | { ok: false; error: string };
@@ -187,6 +188,8 @@ export async function redistributeFromCase(caseId: string, note?: string): Promi
     return { ok: false, error: `Can't redistribute a ${booking.status} job.` };
 
   const reason = note?.trim() || "Redistributed from a resolution case.";
+  // Task 88: the hold is in the leaving mechanic's name.
+  await releaseBookingHoldForReassign(admin, kase.booking_id);
 
   const { error } = await admin
     .from("bookings")

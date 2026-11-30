@@ -1,6 +1,6 @@
 # Task 88: The mechanic is the seller (Stripe direct charges, hold on acceptance)
 
-**Status:** 📝 Spec, not started (2026-11-30). Brad's decisions (A)–(C) taken 2026-11-30; waiting for the accountant's check on the model. Stage 0 (Stripe test-mode proof) comes before any code.
+**Status:** 🟡 **Built 2026-11-30, not yet run end to end.** Stage 0 proved in Stripe test mode; Stages 1–5 built across the website, the API and both apps. Typecheck, lint and all 960 unit tests pass. **Needs migration `0094` applied before the website deploys**, then the existing mechanics cleared and re-onboarded (decision C), then one booking run through: book → accept → complete → refund. Deviations: the hold's state is `bookings.payment_hold_status`, not a new booking status (so no status label changes in the apps); a quote or revision hold uses the customer's saved card with no card form, so the app only shows the bank's own step when it asks.
 
 ## Why (Brad, 2026-11-30)
 
@@ -58,8 +58,7 @@ In the accept path (`lib/dispatch`, web and `POST /mechanic/offers/[id]/accept`)
    - **Decision (A), Brad 2026-11-30: the job stays with the mechanic who accepted.** The authorisation must still happen. Meanwhile:
      - The mechanic's job (web and mechanic app) shows a warning: **"The customer's card hasn't been authorised yet"**. It comes with a one-tap way to message the customer, using the existing booking messages.
      - The banner clears itself once the customer approves.
-     - Proposed, to confirm with Brad: the mechanic can't **start the journey** until the hold is in place.
-     - Proposed, to confirm with Brad: if it's still not authorised **2 hours before the slot**, the booking is cancelled and both sides are told.
+     - **No automatic cancellation and no blocked journey** (Brad, 2026-11-30). It's the mechanic's decision whether to go; they can cancel the job the usual way. Completing the job (which charges it) is refused until the hold is in place.
 4. The **statement descriptor** is the mechanic's account's, so it shows their business name. Set it from the business name at onboarding (`settings.payments.statement_descriptor`, max 22 characters).
 
 ### 3. Completion: capture and split
@@ -132,6 +131,58 @@ BMT is a service, not the supplier, so customer-facing copy never says "Pay" and
   - **Mechanic app:** "so we can pay you" / "Held by Book My Tech". True until Stage 3.
   - **T&Cs:** they never say who the repair contract is with, or that BMT collects as agent. "Our Mechanics and Vetting" heading; "Book My Tech or a mechanic supplies replacement parts"; "Book My Tech provides a customer warranty". **The mechanic agreement (`mechanic-agreement/content.ts:134`) expressly says there is no agency, which contradicts the agent/commission model.** Needs wording from Brad's accountant or solicitor, not from us.
 
+## Stage 0 results (Stripe test mode, 2026-11-30)
+
+Run against the BMT sandbox:
+- **Account config.** Stripe refuses an Express-dashboard account with `fees.payer = account` unless `losses.payments = stripe`. That's the config we use: the mechanic pays card fees, and **Stripe, not BMT, carries a mechanic's unpaid negative balance**. This supersedes the "platform backstop" worry in §6.
+- **Card on the platform, hold on the mechanic's account.** A card saved on a platform Customer, copied to the connected account, holds off-session as `requires_capture`. **A copy is single-use**, so every hold makes a fresh copy.
+- **Statement line.** `calculated_statement_descriptor` shows the mechanic's account name.
+- **£240 captured with a £36 application fee.** The platform received £36.00 with no fee on it. The mechanic's side was £240 gross, minus Stripe's fee (£3.80 on a UK card), minus £36, leaving £200.20 net.
+- **Partial capture with a fee** (cancellation-fee style) works.
+- **Full refund with `refund_application_fee: false`** comes out of the mechanic's balance, and BMT keeps its £36.
+- **Bank check.** Off-session, an always-3DS card fails with `authentication_required` (the attempt is cancelled). On-session with `use_stripe_sdk` it comes back `requires_action`, which the device finishes with `handleNextAction`.
+- **A hold lasts 7.0 days.** Customers can book at most 7 days ahead and the hold now starts at acceptance, so it's no worse than before.
+
+## What shipped (2026-11-30)
+
+- **Migration `0094`:**
+  - `bookings`: `payment_mode` gains `deferred`, plus `stripe_setup_intent_id`, `stripe_customer_id`, `stripe_payment_method_id`, `stripe_account_id`, `payment_hold_status` (`held` / `needs_customer` / `failed`), `payment_hold_error`, `payment_hold_updated_at`.
+  - `job_quotes`: `stripe_account_id`.
+- **`lib/payments/mechanic-hold.ts`:**
+  - `placeMechanicHold` (copies the card, then creates the hold off- or on-session).
+  - `captureHold` (idempotent, with the application fee).
+  - `releaseHold` and `allocateFees`.
+- **`lib/payments/booking-hold.ts`:**
+  - `placeBookingHoldOnAccept`. Called from `acceptOfferFor` and admin `reassignMechanic`; never refuses the accept, and emails, texts and pushes the customer when approval is needed.
+  - `approveBookingHoldFor` / `confirmBookingHoldFor` for the customer.
+  - `releaseBookingHoldForReassign`. Called on mechanic cancel, "find another mechanic" and redistribute from a case.
+- **Checkout:**
+  - `prepareCheckoutFor` creates a SetupIntent on the customer's Stripe Customer (`intentType: "setup"`, additive).
+  - `createBooking` proves it (ours, this customer's, succeeded) and writes `payment_mode = 'deferred'` with no hold.
+  - Web checkout uses `confirmSetup` / `retrieveSetupIntent`, and the 3-D Secure return accepts `setup_intent_client_secret`. Abandoned setups are cancelled (`releaseStrandedHold`).
+- **Completion:**
+  - `completeAndChargeFor` captures on the mechanic's account. The application fee is the customer charge minus the mechanic's netted share (`nettedPayout`), so ledger debts are recovered through the fee.
+  - BMT-funded discount or credit beyond BMT's share is topped up by transfer.
+  - `settleDirectPayout` writes the ledger: earning, "paid into your Stripe account", any top-up.
+  - `completionGate` refuses while the hold isn't `held`.
+- **Fees:** on-site and cancellation fees are captured with their commission as the application fee (`directSplit`).
+- **Quotes and revisions:**
+  - Approving holds them on the mechanic's account with the saved card, on-session. Usually that's `approved` at once; when the bank wants to check, the response is `pay` with `authenticate: true` + `stripeAccountId` (additive).
+  - Expire, withdraw and decline release holds on the right account.
+- **Refunds:** `refundPayment(…, account)` with `refund_application_fee: false`. The ledger records the clawback and an equal "Taken from your Stripe balance by Stripe", so nothing is double-recovered.
+- **Connect:**
+  - New accounts use controller properties (Express dashboard, mechanic pays fees, Stripe owns losses, `card_payments` + `transfers`, MCC 7538).
+  - "Onboarding complete" now also needs `charges_enabled`.
+  - Dispatch only offers jobs to `stripe_charges_enabled` mechanics.
+- **Screens:**
+  - Customer: an "Approve your payment" card on `/dashboard/bookings/[id]`, with a card picker.
+  - Mechanic: a "card not authorised yet" warning on `/mechanic/jobs/[id]`, with a message link.
+- **Templates:** new email and SMS template `payment_approval_needed`.
+- **Mobile API (additive):**
+  - `POST /bookings/[id]/payment-hold` and `POST /bookings/[id]/payment-hold/confirm`.
+  - `POST /bookings` takes `stripeSetupIntentId`.
+- **Copy:** checkout, confirmation email, FAQ, cancellation policy, dashboard notes, customer T&Cs (contract with the mechanic, BMT collects as agent, statement shows the mechanic), and the mechanic agreement (limited agency, direct charges, fees, the refund clause from decision B, negative balances).
+
 ## Questions for the accountant (Brad to ask)
 
 1. Is "the mechanic is the seller, BMT takes a commission as an application fee" the setup they want? It decides how VAT and BMT's revenue are recorded.
@@ -142,45 +193,45 @@ BMT is a service, not the supplier, so customer-facing copy never says "Pay" and
 
 ### Stage 0: Prove it in Stripe test mode (before any code)
 
-- [ ] An Express GB account with `card_payments` + `transfers` can take a manual-capture direct charge from a card copied from a platform Customer, off-session.
-- [ ] `application_fee_amount` set **at capture** lands in the platform balance in full, and Stripe's fee comes off the mechanic's side.
-- [ ] The statement descriptor shows the mechanic's name on the charge.
+- [x] An Express GB account with `card_payments` + `transfers` can take a manual-capture direct charge from a card copied from a platform Customer, off-session.
+- [x] `application_fee_amount` set **at capture** lands in the platform balance in full, and Stripe's fee comes off the mechanic's side.
+- [x] The statement descriptor shows the mechanic's name on the charge.
 - [ ] A refund that takes the mechanic's balance below zero behaves as described (negative balance, recovered from later charges).
-- [ ] An off-session hold on a 3-D Secure test card returns `requires_action`, and the customer can complete it later against the connected account.
-- [ ] Hold life: when a 7-day hold expires, and what that means for jobs booked far ahead.
+- [x] An off-session hold on a 3-D Secure test card returns `requires_action`, and the customer can complete it later against the connected account.
+- [x] Hold life: when a 7-day hold expires, and what that means for jobs booked far ahead.
 
 ### Stage 1: Booking saves the card
 
-- [ ] `prepareCheckoutFor` → SetupIntent. Every booking customer gets a Stripe Customer.
-- [ ] `createBooking` proves the SetupIntent; `payment_mode = 'deferred'`.
-- [ ] Web checkout (PaymentElement in setup mode) and its 3-D Secure return path (`sessionStorage` draft) work with a SetupIntent.
-- [ ] Promo reservation and `checkout/cancel` (abandoned hold release) adapted. There's no hold to release, only a SetupIntent to cancel.
-- [ ] Checkout copy: "Your card is saved now and only held once a mechanic accepts your job."
+- [x] `prepareCheckoutFor` → SetupIntent. Every booking customer gets a Stripe Customer.
+- [x] `createBooking` proves the SetupIntent; `payment_mode = 'deferred'`.
+- [x] Web checkout (PaymentElement in setup mode) and its 3-D Secure return path (`sessionStorage` draft) work with a SetupIntent.
+- [x] Promo reservation and `checkout/cancel` (abandoned hold release) adapted. There's no hold to release, only a SetupIntent to cancel.
+- [x] Checkout copy: "Your card is saved now and only held once a mechanic accepts your job."
 
 ### Stage 2: Hold on acceptance
 
-- [ ] Accept path copies the card and places the hold on the mechanic's account.
-- [ ] The new waiting state, plus customer notifications (email, SMS, push) and the "confirm your payment" page and app screen.
-- [ ] Declined card or approval needed: the customer is asked to update or approve the card, and the job stays with the accepting mechanic.
-- [ ] Mechanic job warning "card not authorised yet" with a message-the-customer button (web + mechanic app); clears on approval.
-- [ ] Dispatch requires `charges_enabled`.
+- [x] Accept path copies the card and places the hold on the mechanic's account.
+- [x] The new waiting state, plus customer notifications (email, SMS, push) and the "confirm your payment" page and app screen.
+- [x] Declined card or approval needed: the customer is asked to update or approve the card, and the job stays with the accepting mechanic.
+- [x] Mechanic job warning "card not authorised yet" with a message-the-customer button (web + mechanic app); clears on approval.
+- [x] Dispatch requires `charges_enabled`.
 
 ### Stage 3: Capture and split
 
-- [ ] Completion captures with the application fee from §3; top-up transfer when the fee would be negative.
-- [ ] `payoutToMechanic` records but no longer transfers; earnings screens and mechanic app unchanged in shape.
-- [ ] Quotes, revisions, on-site fee and cancellation fee as direct charges on the mechanic's account.
+- [x] Completion captures with the application fee from §3; top-up transfer when the fee would be negative.
+- [x] `payoutToMechanic` records but no longer transfers; earnings screens and mechanic app unchanged in shape.
+- [x] Quotes, revisions, on-site fee and cancellation fee as direct charges on the mechanic's account.
 
 ### Stage 4: Refunds, disputes, debt
 
-- [ ] Admin refund and dispute resolution refund on the connected account; ledger entries kept.
-- [ ] Debt recovery through the next application fee.
+- [x] Admin refund and dispute resolution refund on the connected account; ledger entries kept.
+- [x] Debt recovery through the next application fee.
 
 ### Stage 5: Onboarding, receipts, wording
 
-- [ ] `card_payments` requested on every new account (old mechanics cleared, decision C); statement-descriptor field.
-- [ ] Receipt and confirmation emails name the mechanic as supplier; mechanic commission statement.
-- [ ] T&Cs updated (wording from Brad / accountant).
+- [ ] `card_payments` requested on every new account (old mechanics cleared, decision C); statement-descriptor field. *(Built: `card_payments` on new accounts. No separate statement-name field: the statement uses the name the mechanic gives Stripe at onboarding. Clearing the old mechanics waits for Brad's go-ahead.)*
+- [ ] Receipt and confirmation emails name the mechanic as supplier; mechanic commission statement. *(Deferred: the confirmation email's wording changed, but the receipt still names no supplier and there's no commission statement yet. Next step.)*
+- [x] T&Cs updated. *(Drafted 2026-11-30 in the customer terms and mechanic agreement; for Brad's accountant or solicitor to approve.)*
 
 ## Mobile app impact (both apps need work)
 
@@ -209,6 +260,6 @@ Not live yet, so no old builds to protect (see memory "Not live yet"), but these
 
 ## Decisions on the open questions (Brad, 2026-11-30)
 
-- **(A)** The job stays with the mechanic who accepted. The mechanic sees a "card not authorised yet" warning on the job and can message the customer (§2). *Still to confirm:* whether the journey is blocked until the hold is in place, and the cut-off (proposed: 2 hours before the slot).
+- **(A)** The job stays with the mechanic who accepted. The mechanic sees a "card not authorised yet" warning on the job and can message the customer (§2). **No automatic cancellation and no blocked journey (Brad, 2026-11-30): it's the mechanic's call.** The only hard stop is that completing (charging) waits for the hold.
 - **(B)** Full refund to the customer. The whole amount is recovered from the mechanic's balance, which can go negative, and BMT keeps its commission (§6).
 - **(C)** Still testing, so **the existing mechanics are cleared and everyone onboards from scratch** under the new setup. Nothing runs side by side; no migration of old connected accounts. Clearing the list is done at build time, with Brad's go-ahead at that moment.

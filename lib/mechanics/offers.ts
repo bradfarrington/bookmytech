@@ -8,6 +8,7 @@ import { sendSms } from "@/lib/sms/send-sms";
 import { renderSmsTemplate } from "@/lib/sms/render-template";
 import { ALL_DAY_SLOT, formatBookingSlot, formatBookingWhen, isFlexibleBooking } from "@/lib/slots";
 import { formatJobNumber, shortPersonName } from "@/lib/utils";
+import { placeBookingHoldOnAccept } from "@/lib/payments/booking-hold";
 
 // Accepting and declining a job offer, shared by the website's server actions
 // (app/actions/job-offers.ts) and the mechanic app's route handlers
@@ -95,6 +96,16 @@ export async function acceptOfferFor(mechanicId: string, offerId: string): Promi
     .eq("booking_id", offer.booking_id)
     .neq("id", offerId)
     .is("response", null);
+
+  // Task 88: the hold goes on now, in this mechanic's name, with the card the
+  // customer saved at checkout. The job is theirs whatever the outcome (Brad,
+  // 2026-11-30); a card that needs approval or was declined shows them a
+  // warning and asks the customer to approve it. Never refuses the accept.
+  try {
+    await placeBookingHoldOnAccept(offer.booking_id, mechanicId);
+  } catch (err) {
+    console.error("[offers] placing the hold threw", offer.booking_id, err);
+  }
 
   // Was this booking previously assigned-then-cancelled? A prior 'cancelled'
   // event means a mechanic dropped it and it was re-dispatched — so this accept

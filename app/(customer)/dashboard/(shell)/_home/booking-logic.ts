@@ -197,7 +197,11 @@ export function paymentNote(
   if (booking.status === "completed") {
     return "Your payment was taken when the job was completed, and your receipt was emailed to you.";
   }
-  return "Your payment is pre-authorised on your card. No money leaves your account until your mechanic completes the job.";
+  // Task 88: nothing is held until a mechanic accepts; then it's held in their name.
+  if (booking.status === "sourcing_mechanic") {
+    return "Your card is saved. When a mechanic accepts, the amount is pre-authorised in their name. No money leaves your account until they complete the job.";
+  }
+  return "Your payment is pre-authorised on your card in your mechanic's name. No money leaves your account until they complete the job.";
 }
 
 type RescheduleFields = Pick<

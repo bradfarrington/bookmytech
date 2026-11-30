@@ -64,7 +64,7 @@ export const FAQ_GROUPS: FaqGroup[] = [
       {
         question: "Do I pay upfront?",
         answer:
-          "No. We pre-authorise the payment when you book, which reserves the funds but doesn't charge you. You're only charged when your mechanic completes the job.",
+          "No. Your card is saved when you book, and the payment is pre-authorised in your mechanic's name when they accept, which reserves the funds but doesn't charge you. You're only charged when your mechanic completes the job.",
       },
       {
         question: "What payment methods can I use?",

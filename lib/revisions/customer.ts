@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ownsBooking, type BookingCaller } from "@/lib/bookings/ownership";
 import { formatJobNumber } from "@/lib/utils";
+import { on, placeMechanicHold, releaseHold } from "@/lib/payments/mechanic-hold";
 import { loadQuote } from "@/lib/quotes/load";
 import { loadRevision, loadRevisionsForBooking, type RevisionView } from "./load";
 import { revisionRefusal } from "./status";
@@ -24,7 +25,16 @@ import { notifyMechanicRevisionOutcome, type RevisionBookingContact } from "./no
 export type RevisionRespondResult =
   | { ok: true; outcome: "declined" }
   /** A dearer job: authorise this intent for the difference, then call confirmRevisionPaymentFor. */
-  | { ok: true; outcome: "pay"; clientSecret: string; paymentIntentId: string; amountPence: number }
+  | {
+      ok: true;
+      outcome: "pay";
+      clientSecret: string;
+      paymentIntentId: string;
+      amountPence: number;
+      /** ADDITIVE (Task 88): as QuoteRespondResult — finish with handleNextAction on this account, then confirm. */
+      stripeAccountId?: string;
+      authenticate?: boolean;
+    }
   /** Applied — nothing to pay now. */
   | { ok: true; outcome: "approved" }
   | { ok: false; error: string };
@@ -32,9 +42,16 @@ export type RevisionRespondResult =
 export type RevisionConfirmResult = { ok: true } | { ok: false; error: string };
 
 const BOOKING_COLUMNS =
-  "id, job_number, status, customer_id, customer_email, customer_name, customer_phone, mechanic_id, total_pence";
+  "id, job_number, status, customer_id, customer_email, customer_name, customer_phone, mechanic_id, total_pence, payment_mode, stripe_account_id, stripe_customer_id, stripe_payment_method_id";
 
-type RevisionBooking = RevisionBookingContact & { status: string; total_pence: number | null };
+type RevisionBooking = RevisionBookingContact & {
+  status: string;
+  total_pence: number | null;
+  payment_mode: string | null;
+  stripe_account_id: string | null;
+  stripe_customer_id: string | null;
+  stripe_payment_method_id: string | null;
+};
 
 async function loadOwned(revisionId: string, caller: BookingCaller) {
   const admin = createAdminClient();
@@ -126,6 +143,46 @@ export async function respondToRevisionFor(
   } catch {
     return { ok: false, error: "Payments aren't available right now. Please try again shortly." };
   }
+  // Task 88: held on the mechanic's account with the saved card, on-session.
+  if (booking.payment_mode === "deferred" && booking.stripe_account_id) {
+    const account = booking.stripe_account_id;
+    if (!booking.stripe_customer_id || !booking.stripe_payment_method_id) {
+      return { ok: false, error: "We couldn't find your card. Please add one in Payment methods, then try again." };
+    }
+    if (hold.stripePaymentIntentId && hold.stripeAccountId === account) {
+      try {
+        const existing = await stripe.paymentIntents.retrieve(hold.stripePaymentIntentId, {}, { stripeAccount: account });
+        if (existing.status === "requires_capture" && existing.amount === revision.differencePence) {
+          return finishRevision(admin, revision, booking, hold.id, existing.id, caller.userId);
+        }
+        if (existing.status === "requires_action" && existing.client_secret && existing.amount === revision.differencePence) {
+          return { ok: true, outcome: "pay", clientSecret: existing.client_secret, paymentIntentId: existing.id, amountPence: revision.differencePence, stripeAccountId: account, authenticate: true };
+        }
+        await releaseHold(stripe, existing.id, account);
+      } catch {
+        // Gone: place a fresh one.
+      }
+    }
+    const outcome = await placeMechanicHold(stripe, {
+      account,
+      stripeCustomerId: booking.stripe_customer_id,
+      paymentMethodId: booking.stripe_payment_method_id,
+      amountPence: revision.differencePence,
+      description: `Revised job ${formatJobNumber(booking.job_number)}, booked through Book My Tech`,
+      metadata: { customer_id: caller.userId, booking_id: booking.id, quote_id: hold.id, revision_id: revisionId },
+      onSession: true,
+    });
+    if (outcome.status === "failed") return { ok: false, error: outcome.error };
+    if (!outcome.intentId) return { ok: false, error: "We couldn't authorise your card. Please try again." };
+    await admin
+      .from("job_quotes")
+      .update({ stripe_payment_intent_id: outcome.intentId, stripe_account_id: account, updated_at: new Date().toISOString() })
+      .eq("id", hold.id);
+    if (outcome.status === "held") return finishRevision(admin, revision, booking, hold.id, outcome.intentId, caller.userId);
+    if (!outcome.clientSecret) return { ok: false, error: "We couldn't authorise your card. Please try again." };
+    return { ok: true, outcome: "pay", clientSecret: outcome.clientSecret, paymentIntentId: outcome.intentId, amountPence: revision.differencePence, stripeAccountId: account, authenticate: true };
+  }
+
   try {
     if (hold.stripePaymentIntentId) {
       const existing = await stripe.paymentIntents.retrieve(hold.stripePaymentIntentId);
@@ -183,7 +240,7 @@ export async function confirmRevisionPaymentFor(
   }
   let intent;
   try {
-    intent = await stripe.paymentIntents.retrieve(paymentIntentId);
+    intent = await stripe.paymentIntents.retrieve(paymentIntentId, {}, on(hold.stripeAccountId));
   } catch {
     return { ok: false, error: "We couldn't find that payment." };
   }
@@ -192,16 +249,29 @@ export async function confirmRevisionPaymentFor(
   if (intent.status !== "requires_capture") return { ok: false, error: "Your card hasn't been authorised yet. Please try the payment again." };
   if (intent.amount !== revision.differencePence) return { ok: false, error: "That payment doesn't match the revised job. Please try again." };
 
+  const done = await finishRevision(admin, revision, booking, hold.id, intent.id, caller.userId);
+  return done.ok ? { ok: true } : done;
+}
+
+/** Approve the hold quote and apply the revision, once its hold is authorised. */
+async function finishRevision(
+  admin: ReturnType<typeof createAdminClient>,
+  revision: RevisionView,
+  booking: RevisionBooking,
+  holdId: string,
+  intentId: string,
+  customerId: string,
+): Promise<{ ok: true; outcome: "approved" } | { ok: false; error: string }> {
   const now = new Date().toISOString();
   const { error } = await admin
     .from("job_quotes")
-    .update({ status: "approved", stripe_payment_intent_id: intent.id, sent_at: now, responded_at: now, updated_at: now })
-    .eq("id", hold.id)
+    .update({ status: "approved", stripe_payment_intent_id: intentId, sent_at: now, responded_at: now, updated_at: now })
+    .eq("id", holdId)
     .in("status", ["draft", "sent"]);
   if (error) return { ok: false, error: error.message };
 
-  const applied = await applyRevision(admin, revision, { id: caller.userId, role: "customer" }, { paymentIntentId: intent.id });
+  const applied = await applyRevision(admin, revision, { id: customerId, role: "customer" }, { paymentIntentId: intentId });
   if (!applied.ok) return applied;
   revalidate(booking.id);
-  return { ok: true };
+  return { ok: true, outcome: "approved" };
 }

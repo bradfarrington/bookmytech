@@ -119,6 +119,25 @@ You are working on **Book My Tech**, a UK mobile-mechanic booking platform. This
 
 ## Current task
 
+### 📌 2026-11-30: The mechanic is the seller: Stripe direct charges, hold on acceptance (Task 88). Built, not yet run end to end. **Migration 0094 must be applied before this deploys.**
+
+Read `docs/tasks/88-mechanic-is-the-seller.md`. For HMRC, Book My Tech is the platform and the mechanic is the merchant.
+- **Booking:** the card is saved (a SetupIntent) and nothing is held.
+- **Mechanic accepts:** the hold is placed on the mechanic's own Stripe account with that card, so the statement shows their name.
+- **Completion:** capture takes BMT's commission as the application fee. The mechanic pays Stripe's fee, and Stripe owns their negative balances.
+- **Bank check or decline:** the job stays with the mechanic and they see a warning. The customer is asked (email, SMS, push, a banner) to approve the payment. No automatic cancellation; completing waits for the hold.
+- **Refunds:** come out of the mechanic's Stripe balance, and BMT keeps its fee.
+
+Stage 0 was proved in test mode (results in the task doc).
+
+**Order to release:**
+1. Apply `0094`.
+2. Deploy.
+3. Clear the existing mechanics and have them re-onboard (decision C, Brad's go-ahead).
+4. Run book → accept → complete → refund.
+
+**Apps:** customer app (setup-mode sheet, `stripeSetupIntentId`, bank-check step for quotes and revisions, "Approve your payment" banner) and mechanic app (card-not-authorised warning, payout wording). Both have the new columns in their types; run `npm run db:types` after `0094` to confirm, then an EAS build. Old app builds can't check out (they present a PaymentIntent sheet for a SetupIntent); fine while not live.
+
 ### 📌 2026-11-27: Parts that depend on the car: belts, air-con, stop-start (Task 87), pushed 2026-11-27 (`e458398`; customer app `5ee21bd`, mechanic app `1d65f0b`); migration 0093 applied
 
 Read `docs/tasks/87-parts-that-depend-on-the-car.md`. From job 00133 (a drive belt charged twice). The same NAPA part on one job is now charged once, at the vehicle's quantity (`cf18ade`). Belts are matched to what they drive (NAPA's "Driven Unit"); chassis cut-offs are checked against the VIN. Parts NAPA lists for cars with / without air-con, stop-start or an electronic handbrake ask the customer on the price step (Yes / No / Not sure); other car details (tailgate, sport models, gearbox) go to the mechanic, remembered on the booking and the saved car; unanswered, the dearer version is charged and the mechanic is shown every version (`booking_parts.fit_options`). Migration `0093` applied 2026-11-27 and both apps' types match the live schema. **Apps:** customer app asks the questions and sends `equipment`; mechanic app shows the versions; both need an EAS build. Existing bookings were left as they are (Brad).

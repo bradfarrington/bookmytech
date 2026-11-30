@@ -18,6 +18,7 @@ const base: QuoteView = {
   platformFeePence: 1305,
   mechanicPayoutPence: 7395,
   stripePaymentIntentId: null,
+  stripeAccountId: null,
   stripeChargeId: null,
   sentAt: "2026-09-08T10:00:00Z",
   respondedAt: null,

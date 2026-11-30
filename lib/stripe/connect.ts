@@ -3,10 +3,11 @@ import type Stripe from "stripe";
 import { stripe } from "@/lib/stripe/server";
 import { siteUrl } from "@/lib/utils";
 
-// Stripe Connect Express helpers (Task 08 Stage 3). The platform takes the
-// customer's payment on its own account and pays mechanics out via transfers to
-// their connected Express accounts. These helpers create/refresh the account
-// and the Stripe-hosted onboarding link.
+// Stripe Connect helpers (Task 08 Stage 3; reworked in Task 88). Since Task 88
+// the MECHANIC is the merchant: every customer payment is a direct charge on
+// their own connected account, and Book My Tech takes its commission as an
+// application fee. These helpers create/refresh the account and the
+// Stripe-hosted onboarding link.
 
 /** Capability flags we mirror onto the mechanics row. */
 export interface StripeAccountFlags {
@@ -22,7 +23,9 @@ export function accountFlags(account: Stripe.Account): StripeAccountFlags {
   return {
     chargesEnabled,
     payoutsEnabled,
-    onboardingComplete: Boolean(account.details_submitted) && payoutsEnabled,
+    // Task 88: jobs are charged on the mechanic's own account, so setup is only
+    // complete once it can take card payments as well as pay out.
+    onboardingComplete: Boolean(account.details_submitted) && payoutsEnabled && chargesEnabled,
   };
 }
 
@@ -31,16 +34,30 @@ export function accountFlags(account: Stripe.Account): StripeAccountFlags {
  * returned id onto mechanics.stripe_account_id.
  */
 export async function createConnectedAccount(email?: string | null): Promise<string> {
+  // Task 88, proved in Stripe test mode: an Express-dashboard account where
+  // the MECHANIC pays Stripe's fees. Stripe only allows that with Stripe
+  // carrying loss liability (`losses.payments = "stripe"`), so a mechanic's
+  // negative balance is between them and Stripe, not Book My Tech.
+  // `card_payments` is what direct charges need; `transfers` stays for the
+  // occasional top-up (BMT-funded discount or credit beyond BMT's share).
   const account = await stripe.accounts.create({
-    type: "express",
     country: "GB",
     email: email ?? undefined,
     business_type: "individual",
+    controller: {
+      stripe_dashboard: { type: "express" },
+      fees: { payer: "account" },
+      losses: { payments: "stripe" },
+      requirement_collection: "stripe",
+    },
     capabilities: {
+      card_payments: { requested: true },
       transfers: { requested: true },
     },
     business_profile: {
-      product_description: "Mobile mechanic services via Book My Tech",
+      // 7538: automotive service shops.
+      mcc: "7538",
+      product_description: "Mobile mechanic services, booked through Book My Tech",
     },
   });
   return account.id;

@@ -15,7 +15,8 @@ import { logCancellationRequest, openCancellationRequest } from "@/lib/bookings/
 import { formatJobNumber, formatPrice } from "@/lib/utils";
 import { ownsBooking, type BookingCaller } from "@/lib/bookings/ownership";
 import { splitCommission } from "@/lib/quotes/pricing";
-import { chargeIdOf, payoutToMechanic } from "@/lib/payments/payout";
+import { chargeIdOf, directSplit, payoutToMechanic, settleDirectPayout } from "@/lib/payments/payout";
+import { releaseBookingHoldForReassign } from "@/lib/payments/booking-hold";
 
 // The one implementation of "cancel this booking", "move this booking" and
 // "answer the mechanic's proposed move".
@@ -93,7 +94,7 @@ export async function mechanicPhone(
 }
 
 const BOOKING_COLUMNS = `id, job_number, status, scheduled_at, slot_window, customer_id, customer_email, customer_name,
-  customer_phone, mechanic_id, total_pence, stripe_payment_intent_id, commission_rate,
+  customer_phone, mechanic_id, total_pence, stripe_payment_intent_id, stripe_account_id, commission_rate,
   reschedule_status, reschedule_proposed_by, reschedule_proposed_at`;
 
 /**
@@ -307,6 +308,8 @@ type CancellableBooking = {
   customer_phone: string | null;
   mechanic_id: string | null;
   stripe_payment_intent_id: string | null;
+  /** Task 88: the mechanic's account the hold lives on; null = a platform hold. */
+  stripe_account_id: string | null;
   commission_rate: number | null;
 };
 
@@ -340,6 +343,7 @@ async function settleCancellation({
   // cancel the hold outright when there's no fee. Stripe-less dev just skips it.
   let charged = 0;
   let chargeId: string | null = null;
+  let split: Awaited<ReturnType<typeof directSplit>> | null = null;
   let stripe: typeof import("@/lib/stripe/server").stripe | null = null;
   if (booking.stripe_payment_intent_id) {
     try {
@@ -349,14 +353,27 @@ async function settleCancellation({
     }
     if (stripe) {
       try {
+        // Task 88: on the mechanic's account the commission is taken as the
+        // application fee in the same capture.
+        const opts = booking.stripe_account_id ? { stripeAccount: booking.stripe_account_id } : undefined;
         if (feePence > 0) {
-          const intent = await stripe.paymentIntents.capture(booking.stripe_payment_intent_id, {
-            amount_to_capture: feePence,
-          });
+          if (booking.stripe_account_id && booking.mechanic_id) {
+            split = await directSplit(
+              admin,
+              booking.mechanic_id,
+              feePence,
+              splitCommission(feePence, Number(booking.commission_rate ?? 0.15)).mechanicPayoutPence,
+            );
+          }
+          const intent = await stripe.paymentIntents.capture(
+            booking.stripe_payment_intent_id,
+            { amount_to_capture: feePence, ...(split && split.applicationFeePence > 0 ? { application_fee_amount: split.applicationFeePence } : {}) },
+            opts,
+          );
           charged = intent.amount_received;
           chargeId = chargeIdOf(intent);
         } else {
-          await stripe.paymentIntents.cancel(booking.stripe_payment_intent_id);
+          await stripe.paymentIntents.cancel(booking.stripe_payment_intent_id, {}, opts);
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : "Payment error";
@@ -412,7 +429,23 @@ async function settleCancellation({
     // was captured and never paid out).
     if (booking.mechanic_id) {
       const gross = splitCommission(charged, Number(booking.commission_rate ?? 0.15)).mechanicPayoutPence;
-      await payoutToMechanic({
+      if (booking.stripe_account_id) {
+        const settled = split ?? (await directSplit(admin, booking.mechanic_id, charged, gross));
+        await settleDirectPayout({
+          admin,
+          stripe,
+          bookingId,
+          mechanicId: booking.mechanic_id,
+          account: booking.stripe_account_id,
+          grossPence: gross,
+          mechanicNetPence: settled.mechanicNetPence,
+          recoveredPence: settled.recoveredPence,
+          topUpPence: settled.topUpPence,
+          description: `Job ${formatJobNumber(booking.job_number)} cancellation fee`,
+          actorId: userId,
+          actorRole,
+        });
+      } else await payoutToMechanic({
         admin,
         stripe,
         bookingId,
@@ -791,6 +824,8 @@ export async function findAnotherMechanicFor(
 
   const previous = booking.mechanic_id!;
   const keptWindow = rescheduleSlotWindow(newIso, slotWindow);
+  // Task 88: the hold is in the leaving mechanic's name; the next one places their own.
+  await releaseBookingHoldForReassign(admin, bookingId);
 
   const { error } = await admin
     .from("bookings")

@@ -53,6 +53,12 @@ export async function releaseStrandedHold(
   paymentIntentId: string,
   callerId: string,
 ): Promise<ReleaseHoldResult> {
+  // Task 88: checkout now saves the card (a SetupIntent) and holds nothing,
+  // so an abandoned checkout has no money to give back. Drop the setup and
+  // the discount reservation; a card already saved stays on their account.
+  if (/^seti_[A-Za-z0-9_]{4,}$/.test(paymentIntentId)) {
+    return releaseAbandonedSetup(paymentIntentId, callerId);
+  }
   if (!INTENT_ID_RE.test(paymentIntentId)) {
     return { ok: false, error: "We couldn't find that payment." };
   }
@@ -139,4 +145,28 @@ export async function releaseStrandedHold(
   }).catch(() => {});
 
   return { ok: true, released: true };
+}
+
+async function releaseAbandonedSetup(setupIntentId: string, callerId: string): Promise<ReleaseHoldResult> {
+  let stripe;
+  try {
+    stripe = (await import("@/lib/stripe/server")).stripe;
+  } catch {
+    return { ok: true, released: false };
+  }
+  let intent;
+  try {
+    intent = await stripe.setupIntents.retrieve(setupIntentId);
+  } catch {
+    return { ok: false, error: "We couldn't find that payment." };
+  }
+  if (intent.metadata?.customer_id !== callerId) return { ok: false, error: "We couldn't find that payment." };
+  const admin = createAdminClient();
+  const { data: booking } = await admin.from("bookings").select("id").eq("stripe_setup_intent_id", setupIntentId).maybeSingle();
+  if (booking) return { ok: true, released: false };
+  await releasePromoForIntent(admin, setupIntentId);
+  if (intent.status !== "succeeded" && intent.status !== "canceled") {
+    await stripe.setupIntents.cancel(setupIntentId).catch(() => {});
+  }
+  return { ok: true, released: false };
 }

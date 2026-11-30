@@ -143,3 +143,17 @@ function HoldPaymentForm({ paymentIntentId, amountPence, customerName, customerE
     </form>
   );
 }
+
+/**
+ * Task 88: a hold already placed on the MECHANIC's Stripe account (with the
+ * customer's saved card) that their bank wants to check. Runs the bank's step
+ * in the browser against that account. Null on success, else an error for the
+ * customer.
+ */
+export async function authenticateMechanicHold(clientSecret: string, stripeAccountId: string): Promise<string | null> {
+  const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
+  const stripe = key ? await loadStripe(key, { stripeAccount: stripeAccountId }) : null;
+  if (!stripe) return "Payments aren't available right now. Please try again shortly.";
+  const { error } = await stripe.handleNextAction({ clientSecret });
+  return error ? (error.message ?? "Your bank didn't approve the payment. Please try again.") : null;
+}

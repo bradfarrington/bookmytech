@@ -1,10 +1,11 @@
 "use server";
 
+import { placeBookingHoldOnAccept, releaseBookingHoldForReassign } from "@/lib/payments/booking-hold";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { refundAcrossIntents } from "@/lib/stripe/refund";
-import { recordRefundClawback } from "@/lib/mechanics/balance";
+import { recordRefundClawback, recordRefundFromMechanicStripe } from "@/lib/mechanics/balance";
 import { formatPrice, formatJobNumber, shortPersonName } from "@/lib/utils";
 import { sendPushToCustomer } from "@/lib/push/send";
 import { sendEmail } from "@/lib/email/send";
@@ -198,7 +199,7 @@ export async function refundBooking(
   const { data: booking } = await admin
     .from("bookings")
     .select(
-      "id, job_number, status, mechanic_id, total_pence, credit_applied_pence, discount_pence, stripe_payment_intent_id",
+      "id, job_number, status, mechanic_id, total_pence, credit_applied_pence, discount_pence, stripe_payment_intent_id, stripe_account_id",
     )
     .eq("id", id)
     .single();
@@ -233,7 +234,7 @@ export async function refundBooking(
   //    then any approved-quote holds (Task 33), each up to what it captured.
   const { data: quoteRows } = await admin
     .from("job_quotes")
-    .select("stripe_payment_intent_id, total_pence")
+    .select("stripe_payment_intent_id, stripe_account_id, total_pence")
     .eq("booking_id", id)
     .eq("kind", "now")
     .eq("status", "approved")
@@ -250,6 +251,7 @@ export async function refundBooking(
       paymentIntentId: booking.stripe_payment_intent_id,
       capturedPence: Math.max(0, chargedPence - quoteCaptured),
       alreadyRefundedPence: perIntentRefunded.get(booking.stripe_payment_intent_id) ?? 0,
+      account: booking.stripe_account_id,
     },
     ...(quoteRows ?? [])
       .filter((q) => q.stripe_payment_intent_id)
@@ -257,6 +259,7 @@ export async function refundBooking(
         paymentIntentId: q.stripe_payment_intent_id as string,
         capturedPence: q.total_pence ?? 0,
         alreadyRefundedPence: perIntentRefunded.get(q.stripe_payment_intent_id as string) ?? 0,
+        account: (q.stripe_account_id as string | null) ?? null,
       })),
   ];
   const r = await refundAcrossIntents(intents, amount);
@@ -286,7 +289,9 @@ export async function refundBooking(
   //    off their next payout. No mechanic (e.g. never assigned) → BMT absorbs it.
   if (booking.mechanic_id) {
     const bref = formatJobNumber(booking.job_number);
-    await recordRefundClawback(
+    // Task 88: a direct charge was refunded from the mechanic's own Stripe
+    // balance already; otherwise BMT fronted it and recovers it from them.
+    await (booking.stripe_account_id ? recordRefundFromMechanicStripe : recordRefundClawback)(
       admin,
       booking.mechanic_id,
       id,
@@ -329,11 +334,23 @@ export async function reassignMechanic(
   const statusTo =
     booking.status === "sourcing_mechanic" ? "confirmed" : booking.status;
 
+  // Task 88: the hold is in the mechanic's name, so a reassignment releases
+  // the old one; the new mechanic's is placed below.
+  const { data: ready } = await createAdminClient()
+    .from("mechanics")
+    .select("stripe_charges_enabled")
+    .eq("id", mechanicId)
+    .maybeSingle();
+  if (!ready?.stripe_charges_enabled)
+    return { ok: false, error: "That mechanic hasn't finished setting up card payments with Stripe yet." };
+  if (booking.mechanic_id) await releaseBookingHoldForReassign(createAdminClient(), id);
+
   const { error } = await supabase
     .from("bookings")
     .update({ mechanic_id: mechanicId, status: statusTo })
     .eq("id", id);
   if (error) return { ok: false, error: error.message };
+  await placeBookingHoldOnAccept(id, mechanicId);
 
   await supabase.from("booking_events").insert({
     booking_id: id,

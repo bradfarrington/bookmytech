@@ -34,7 +34,7 @@ import {
   savedCarEquipment,
 } from "@/lib/bookings/car-equipment";
 import type { CarEquipment } from "@/lib/parts/quote-parts";
-import { checkoutCustomerFor, type CardSurface } from "@/lib/payments/saved-cards";
+import { checkoutCustomerEnsured, type CardSurface } from "@/lib/payments/saved-cards";
 import { MAX_REPAIRS_PER_BOOKING, repairIdsFromInput } from "@/lib/bookings/repair-ids";
 import { quoteFollowOn, type FollowOnOrigin } from "@/lib/quotes/book-follow-on";
 import { markCustomQuoteBooked, quoteCustomQuoteForBooking } from "@/lib/custom-quotes/server";
@@ -108,8 +108,17 @@ export interface CreateBookingInput {
   postcode: string;
   parkingType: string;
   specialInstructions?: string;
-  /** Present for preauth bookings (the manual-capture pre-auth hold). */
+  /**
+   * The pre-Task-88 field: a manual-capture hold made at checkout. Still read
+   * so an id from an older client gets a clear refusal; a SetupIntent id
+   * ("seti_…") sent here is treated as `stripeSetupIntentId`.
+   */
   stripePaymentIntentId?: string;
+  /**
+   * ADDITIVE (Task 88): the confirmed SetupIntent from checkout. The card is
+   * saved, nothing is held; the hold is placed when a mechanic accepts.
+   */
+  stripeSetupIntentId?: string;
   /** Rebook "same mechanic if available" — dispatch offers this mechanic first. */
   preferredMechanicId?: string;
   // --- Stage 3: credit + payment mode (server-decided in prepareCheckout) -----
@@ -305,6 +314,22 @@ export async function createBooking(
   const mode: PaymentMode = customerId ? (input.paymentMode ?? "preauth") : "preauth";
   const passedCredit = customerId ? Math.max(0, Math.round(input.creditAppliedPence ?? 0)) : 0;
 
+  // The saved card (Task 88), proved against Stripe before anything is
+  // written: the id arrives in the request body, so it must be ours, this
+  // customer's and confirmed. Nothing is held yet, so a refusal here strands
+  // no money.
+  const setupIntentId =
+    input.stripeSetupIntentId ?? (input.stripePaymentIntentId?.startsWith("seti_") ? input.stripePaymentIntentId : undefined);
+  let savedCard: { setupIntentId: string; stripeCustomerId: string; paymentMethodId: string } | null = null;
+  if (mode !== "free") {
+    if (!setupIntentId || !customerId) {
+      return { ok: false, error: "Please go back and enter your card details again." };
+    }
+    const proved = await proveSavedCard(setupIntentId, customerId);
+    if (!proved.ok) return proved;
+    savedCard = proved.card;
+  }
+
   // Recompute the canonical price server-side — never trust a client-supplied
   // total. The same (reg, repair nodes) inputs — or the same follow-on quote —
   // produced the prepare amount moments earlier. The full breakdown is
@@ -349,7 +374,7 @@ export async function createBooking(
       createAdminClient(),
       promoResolution.promo,
       customerId,
-      input.stripePaymentIntentId ?? null,
+      setupIntentId ?? null,
     );
     if (!claim.ok) return { ok: false, code: "promo_unavailable", error: claim.error };
     discountPence = Math.min(claim.discountPence, price.totalPence);
@@ -424,7 +449,16 @@ export async function createBooking(
       commission_rate: price.commissionRate,
       platform_fee_pence: price.platformFeePence,
       mechanic_payout_pence: price.mechanicPayoutPence,
-      stripe_payment_intent_id: input.stripePaymentIntentId ?? null,
+      // Task 88: no hold yet. The card is saved; the hold is placed on the
+      // accepting mechanic's account (stripe_payment_intent_id is set then).
+      stripe_payment_intent_id: null,
+      ...(savedCard
+        ? {
+            stripe_setup_intent_id: savedCard.setupIntentId,
+            stripe_customer_id: savedCard.stripeCustomerId,
+            stripe_payment_method_id: savedCard.paymentMethodId,
+          }
+        : {}),
       customer_email: input.customerEmail,
       customer_name: input.customerName,
       customer_phone: customerPhone,
@@ -434,7 +468,7 @@ export async function createBooking(
       special_instructions: specialInstructions,
       postcode: input.postcode,
       preferred_mechanic_id: preferredMechanicId,
-      payment_mode: mode,
+      payment_mode: mode === "free" ? "free" : "deferred",
     })
     .select("id, job_number")
     .single();
@@ -572,7 +606,7 @@ export async function createBooking(
   const payLine =
     mode === "free"
       ? `Covered in full (${formatPrice(price.totalPence)}${reductions.length ? `: ${reductions.join(" and ")}` : ""}). Nothing to pay.`
-      : `Amount pre-authorised${reductions.length ? ` (after ${reductions.join(" and ")})` : ""}: ${formatPrice(chargedPence)}`;
+      : `Amount to authorise when your mechanic accepts${reductions.length ? ` (after ${reductions.join(" and ")})` : ""}: ${formatPrice(chargedPence)}`;
   // UK time explicitly — this runs on a UTC server, and "6pm" in BST is 17:00Z.
   const whenLabel = candidateDays
     ? `Any of ${formatCandidateDays(candidateDays)} · All day (your mechanic will confirm the day)`
@@ -653,6 +687,12 @@ export type PrepareCheckoutResult =
   | {
       ok: true;
       mode: "preauth";
+      /**
+       * ADDITIVE (Task 88): "setup". `clientSecret` is a SetupIntent's: the card
+       * form SAVES the card (PaymentSheet setup mode, confirmSetup on the web)
+       * and nothing is held until a mechanic accepts. Always "setup" now.
+       */
+      intentType: "setup";
       clientSecret: string;
       totalPence: number;
       creditAppliedPence: number;
@@ -752,43 +792,44 @@ export async function prepareCheckoutFor(
     return { ok: false, error: "Payments aren't configured. Please try again shortly." };
   }
 
-  // Saved cards (Task 53, owner decision 2026-09-15): only a customer who has
-  // one gets the hold made against their Stripe Customer, so the card form can
-  // offer those cards. Everyone else's hold is made exactly as before.
-  const saved = customerId ? await checkoutCustomerFor(customerId, options.surface ?? "mobile") : null;
+  // Task 88: the mechanic is the seller, so nothing is held at booking. The
+  // card is checked and SAVED on the platform (a SetupIntent, off-session
+  // usage); the hold is placed on the accepting mechanic's own Stripe account
+  // with that card (lib/payments/booking-hold.ts). A bank that wants 3-D
+  // Secure asks for it here, while the customer is present, which is what
+  // lets the later hold go through without them.
+  //
+  // Every booking is made by an account (guest checkout was retired
+  // 2026-07-29), and the saved card needs a Customer to live on.
+  if (!customerId) return { ok: false, error: "Please sign in to book." };
+  const { data: owner } = await admin.auth.admin.getUserById(customerId);
+  const { data: profileRow } = await admin.from("profiles").select("full_name").eq("id", customerId).maybeSingle();
+  const saved = await checkoutCustomerEnsured(
+    { userId: customerId, email: owner?.user?.email ?? null, name: (profileRow?.full_name as string | null) ?? null },
+    options.surface ?? "mobile",
+  );
+  if (!saved) return { ok: false, error: "We couldn't set up the payment just now. Please try again in a moment." };
 
   try {
-    const intent = await stripe.paymentIntents.create({
-      amount: chargePence,
-      currency: "gbp",
-      capture_method: "manual",
-      // Pinned to cards deliberately. Left unset, the intent offers whatever the
-      // Stripe dashboard has enabled, which can include redirect-only methods —
-      // and a redirect-only method has no business on a manual-capture hold that
-      // is captured days later. Both funnels collect a card and nothing else:
-      // the website's PaymentElement and the app's PaymentSheet.
+    const intent = await stripe.setupIntents.create({
+      customer: saved.customerId,
+      usage: "off_session",
+      // Card only, for the same reason the hold is: nothing redirect-only on
+      // a payment taken days later.
       payment_method_types: ["card"],
-      description: `Book My Tech: ${ids.length > 1 ? `${ids.length} repairs` : "repair"} pre-authorisation`,
-      // Who this hold belongs to, so it can be proved later. Nothing reads it
-      // during checkout — it exists for lib/stripe/release-hold.ts, which
-      // cancels a hold the customer abandoned and must confirm the intent is
-      // theirs before touching it. The intent id alone can't prove that: it
-      // arrives in the request body, so anyone holding someone else's id could
-      // release their funds. Absent for guests (no id to record), which is why
-      // releasing is an authenticated-only action.
-      ...(customerId ? { metadata: { customer_id: customerId } } : {}),
-      ...(saved ? { customer: saved.customerId } : {}),
+      description: `Book My Tech: card for ${ids.length > 1 ? `${ids.length} repairs` : "a repair"} (held when a mechanic accepts)`,
+      // Whose card this is, proved again by createBooking and by
+      // lib/stripe/release-hold.ts before either acts on an id the client sent.
+      metadata: { customer_id: customerId, charge_pence: String(chargePence) },
     });
     if (!intent.client_secret) return { ok: false, error: "Couldn't start the payment. Please try again." };
 
     // Hold the code's redemption against this intent, so the last one can't be
-    // handed to someone else while this customer is at the card step. If the
-    // caps have already been reached, the hold we just opened is cancelled
-    // rather than left to expire on its own.
-    if (promo && customerId) {
+    // handed to someone else while this customer is at the card step.
+    if (promo) {
       const reserved = await reservePromo(admin, promo, customerId, intent.id);
       if (!reserved.ok) {
-        await stripe.paymentIntents.cancel(intent.id).catch(() => {});
+        await stripe.setupIntents.cancel(intent.id).catch(() => {});
         return reserved;
       }
     }
@@ -796,6 +837,7 @@ export async function prepareCheckoutFor(
     return {
       ok: true,
       mode: "preauth",
+      intentType: "setup",
       clientSecret: intent.client_secret,
       totalPence,
       creditAppliedPence: creditApplied,
@@ -803,8 +845,8 @@ export async function prepareCheckoutFor(
       discountPence,
       promoCode: promo?.code.code ?? null,
       parts,
-      customerId: saved?.customerId ?? null,
-      customerSessionClientSecret: saved?.customerSessionClientSecret ?? null,
+      customerId: saved.customerId,
+      customerSessionClientSecret: saved.customerSessionClientSecret,
     };
   } catch (err) {
     // NOT err.message. This is returned at HTTP 200 and both clients show
@@ -818,5 +860,37 @@ export async function prepareCheckoutFor(
       ok: false,
       error: "We couldn't set up the payment just now. Please try again in a moment.",
     };
+  }
+}
+
+/**
+ * A SetupIntent from checkout, proved before a booking is written against it:
+ * ours (it retrieves), this customer's (metadata stamped at prepare), and
+ * confirmed with a card on their Stripe Customer.
+ */
+async function proveSavedCard(
+  setupIntentId: string,
+  customerId: string,
+): Promise<
+  | { ok: true; card: { setupIntentId: string; stripeCustomerId: string; paymentMethodId: string } }
+  | { ok: false; error: string }
+> {
+  const NOT_SAVED = "We couldn't confirm your card. Please go back and enter it again.";
+  if (!/^seti_[A-Za-z0-9_]{4,}$/.test(setupIntentId)) return { ok: false, error: NOT_SAVED };
+  let stripe;
+  try {
+    stripe = (await import("@/lib/stripe/server")).stripe;
+  } catch {
+    return { ok: false, error: "Payments aren't configured. Please try again shortly." };
+  }
+  try {
+    const intent = await stripe.setupIntents.retrieve(setupIntentId);
+    const pm = typeof intent.payment_method === "string" ? intent.payment_method : (intent.payment_method?.id ?? null);
+    const customer = typeof intent.customer === "string" ? intent.customer : (intent.customer?.id ?? null);
+    if (intent.metadata?.customer_id !== customerId || !pm || !customer) return { ok: false, error: NOT_SAVED };
+    if (intent.status !== "succeeded") return { ok: false, error: "Your card hasn't been confirmed yet. Please try again." };
+    return { ok: true, card: { setupIntentId, stripeCustomerId: customer, paymentMethodId: pm } };
+  } catch {
+    return { ok: false, error: NOT_SAVED };
   }
 }

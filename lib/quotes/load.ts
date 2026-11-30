@@ -37,6 +37,8 @@ export interface QuoteView {
   platformFeePence: number;
   mechanicPayoutPence: number;
   stripePaymentIntentId: string | null;
+  /** Task 88: the mechanic's account the hold lives on; null = a platform hold. */
+  stripeAccountId: string | null;
   stripeChargeId: string | null;
   sentAt: string | null;
   respondedAt: string | null;
@@ -58,7 +60,7 @@ export interface FaultView {
 }
 
 export const QUOTE_COLUMNS =
-  "id, booking_id, mechanic_id, kind, status, title, note, hourly_rate_pence, commission_rate, labour_pence, parts_pence, total_pence, platform_fee_pence, mechanic_payout_pence, stripe_payment_intent_id, stripe_charge_id, sent_at, responded_at, expires_at, captured_at, follow_on_booking_id, created_at";
+  "id, booking_id, mechanic_id, kind, status, title, note, hourly_rate_pence, commission_rate, labour_pence, parts_pence, total_pence, platform_fee_pence, mechanic_payout_pence, stripe_payment_intent_id, stripe_account_id, stripe_charge_id, sent_at, responded_at, expires_at, captured_at, follow_on_booking_id, created_at";
 export const QUOTE_LINE_COLUMNS =
   "id, quote_id, position, kind, description, hours, quantity, unit_pence, line_pence, node_id, part_id, fault_id";
 
@@ -88,6 +90,7 @@ export function toQuoteView(row: QuoteRow, lines: readonly LineRow[]): QuoteView
     platformFeePence: num(row.platform_fee_pence),
     mechanicPayoutPence: num(row.mechanic_payout_pence),
     stripePaymentIntentId: str(row.stripe_payment_intent_id),
+    stripeAccountId: str(row.stripe_account_id),
     stripeChargeId: str(row.stripe_charge_id),
     sentAt: str(row.sent_at),
     respondedAt: str(row.responded_at),

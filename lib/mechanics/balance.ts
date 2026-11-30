@@ -130,3 +130,33 @@ export async function recordRefundClawback(
   });
   if (error) console.error("Failed to record refund clawback for mechanic", mechanicId, error.message);
 }
+
+/**
+ * A refund on a DIRECT charge (Task 88): Stripe took it from the mechanic's own
+ * Stripe balance, so BMT fronted nothing and nothing is owed to BMT. Recorded
+ * as the clawback (so their history and totals show it) with an equal entry
+ * for "settled by Stripe", leaving the balance between BMT and the mechanic
+ * unchanged.
+ */
+export async function recordRefundFromMechanicStripe(
+  admin: Admin,
+  mechanicId: string,
+  bookingId: string,
+  pence: number,
+  stripeRefundId: string | null,
+  createdBy: string,
+  description: string,
+): Promise<void> {
+  if (pence <= 0) return;
+  await recordRefundClawback(admin, mechanicId, bookingId, pence, stripeRefundId, createdBy, description);
+  const { error } = await admin.from("mechanic_ledger").insert({
+    mechanic_id: mechanicId,
+    booking_id: bookingId,
+    entry_type: "adjustment",
+    amount_pence: pence,
+    stripe_refund_id: stripeRefundId,
+    created_by: createdBy,
+    description: "Taken from your Stripe balance by Stripe",
+  });
+  if (error) console.error("Failed to record Stripe-settled refund for mechanic", mechanicId, error.message);
+}

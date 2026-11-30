@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ownsBooking, type BookingCaller } from "@/lib/bookings/ownership";
 import { formatJobNumber } from "@/lib/utils";
+import type Stripe from "stripe";
+import { on, placeMechanicHold, releaseHold, stripeOrNull } from "@/lib/payments/mechanic-hold";
 import { loadQuote, loadQuotesForBooking, type QuoteView } from "./load";
 import { respondRefusal } from "./status";
 import { notifyMechanicQuoteOutcome, type QuoteBookingContact } from "./notify";
@@ -21,7 +23,21 @@ import { notifyMechanicQuoteOutcome, type QuoteBookingContact } from "./notify";
 export type QuoteRespondResult =
   | { ok: true; outcome: "declined" }
   /** Extra work on this visit: authorise this intent, then call confirmQuotePaymentFor. */
-  | { ok: true; outcome: "pay"; clientSecret: string; paymentIntentId: string; amountPence: number }
+  | {
+      ok: true;
+      outcome: "pay";
+      clientSecret: string;
+      paymentIntentId: string;
+      amountPence: number;
+      /**
+       * ADDITIVE (Task 88): the hold is on the MECHANIC's Stripe account and
+       * already confirmed with the customer's saved card; the bank wants them
+       * to approve it. Finish with handleNextAction against this account (not
+       * a card form), then call confirm.
+       */
+      stripeAccountId?: string;
+      authenticate?: boolean;
+    }
   /** A return visit: nothing to pay now — book it (Task 34). */
   | { ok: true; outcome: "book"; quoteId: string }
   /** Already approved — nothing more to do. */
@@ -31,7 +47,7 @@ export type QuoteRespondResult =
 export type QuoteConfirmResult = { ok: true } | { ok: false; error: string };
 
 const BOOKING_COLUMNS =
-  "id, job_number, status, customer_id, customer_email, customer_name, customer_phone, mechanic_id, total_pence, base_price_pence, parts_price_pence, platform_fee_pence, mechanic_payout_pence";
+  "id, job_number, status, customer_id, customer_email, customer_name, customer_phone, mechanic_id, total_pence, base_price_pence, parts_price_pence, platform_fee_pence, mechanic_payout_pence, payment_mode, stripe_account_id, stripe_customer_id, stripe_payment_method_id";
 
 type QuoteBooking = QuoteBookingContact & {
   status: string;
@@ -40,6 +56,10 @@ type QuoteBooking = QuoteBookingContact & {
   parts_price_pence: number | null;
   platform_fee_pence: number | null;
   mechanic_payout_pence: number | null;
+  payment_mode: string | null;
+  stripe_account_id: string | null;
+  stripe_customer_id: string | null;
+  stripe_payment_method_id: string | null;
 };
 
 async function loadOwned(quoteId: string, caller: BookingCaller) {
@@ -93,7 +113,7 @@ export async function respondToQuoteFor(
   if (refusal) return { ok: false, error: refusal };
 
   if (decision === "decline") {
-    if (quote.stripePaymentIntentId) await cancelIntentQuietly(quote.stripePaymentIntentId);
+    if (quote.stripePaymentIntentId) await cancelIntentQuietly(quote.stripePaymentIntentId, quote.stripeAccountId);
     const { error } = await admin
       .from("job_quotes")
       .update({ status: "declined", responded_at: new Date().toISOString(), updated_at: new Date().toISOString() })
@@ -123,6 +143,14 @@ export async function respondToQuoteFor(
   } catch {
     return { ok: false, error: "Payments aren't available right now. Please try again shortly." };
   }
+  // Task 88: on a booking paid on the mechanic's account, the extra work is
+  // held there too, with the card the customer saved at checkout. They're
+  // approving it right now, so it's confirmed on-session: usually that's the
+  // end of it, and only a bank that wants to check sends them a step.
+  if (booking.payment_mode === "deferred" && booking.stripe_account_id) {
+    return holdQuoteOnMechanicAccount(stripe, admin, quote, booking, caller.userId);
+  }
+
   try {
     if (quote.stripePaymentIntentId) {
       const existing = await stripe.paymentIntents.retrieve(quote.stripePaymentIntentId);
@@ -189,7 +217,7 @@ export async function confirmQuotePaymentFor(
   }
   let intent;
   try {
-    intent = await stripe.paymentIntents.retrieve(paymentIntentId);
+    intent = await stripe.paymentIntents.retrieve(paymentIntentId, {}, on(quote.stripeAccountId));
   } catch {
     return { ok: false, error: "We couldn't find that payment." };
   }
@@ -200,10 +228,24 @@ export async function confirmQuotePaymentFor(
   if (intent.amount !== quote.totalPence)
     return { ok: false, error: "That payment doesn't match the quote. Please try again." };
 
+  const approved = await approveQuote(admin, quote, booking, intent.id, caller.userId);
+  if (!approved.ok) return approved;
+  return { ok: true };
+}
+
+/** Mark the quote approved and grow the booking's figures by it. */
+async function approveQuote(
+  admin: ReturnType<typeof createAdminClient>,
+  quote: QuoteView,
+  booking: QuoteBooking,
+  intentId: string,
+  customerId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const quoteId = quote.id;
   const now = new Date().toISOString();
   const { error } = await admin
     .from("job_quotes")
-    .update({ status: "approved", stripe_payment_intent_id: intent.id, responded_at: now, updated_at: now })
+    .update({ status: "approved", stripe_payment_intent_id: intentId, responded_at: now, updated_at: now })
     .eq("id", quoteId)
     .eq("status", "sent");
   if (error) return { ok: false, error: error.message };
@@ -225,14 +267,14 @@ export async function confirmQuotePaymentFor(
   await admin.from("booking_events").insert({
     booking_id: booking.id,
     event_type: "quote_approved",
-    actor_id: caller.userId,
+    actor_id: customerId,
     actor_role: "customer",
     payload: {
       quote_id: quoteId,
       amount_pence: quote.totalPence,
       total_before: booking.total_pence,
       total_after: totalAfter,
-      payment_intent_id: intent.id,
+      payment_intent_id: intentId,
     },
   });
   void notifyMechanicQuoteOutcome(booking, quote, "approved");
@@ -240,12 +282,73 @@ export async function confirmQuotePaymentFor(
   return { ok: true };
 }
 
-async function cancelIntentQuietly(paymentIntentId: string): Promise<void> {
-  try {
-    const { stripe } = await import("@/lib/stripe/server");
-    const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
-    if (intent.status !== "canceled" && intent.status !== "succeeded") await stripe.paymentIntents.cancel(paymentIntentId);
-  } catch {
-    // Nothing to release.
+async function holdQuoteOnMechanicAccount(
+  stripe: Stripe,
+  admin: ReturnType<typeof createAdminClient>,
+  quote: QuoteView,
+  booking: QuoteBooking,
+  customerId: string,
+): Promise<QuoteRespondResult> {
+  const account = booking.stripe_account_id!;
+  if (!booking.stripe_customer_id || !booking.stripe_payment_method_id) {
+    return { ok: false, error: "We couldn't find your card. Please add one in Payment methods, then try again." };
   }
+  // A previous attempt: already authorised (finish approving), or waiting on
+  // the bank (hand the same step back) — never a second hold.
+  if (quote.stripePaymentIntentId && quote.stripeAccountId === account) {
+    try {
+      const existing = await stripe.paymentIntents.retrieve(quote.stripePaymentIntentId, {}, { stripeAccount: account });
+      if (existing.status === "requires_capture" && existing.amount === quote.totalPence) {
+        const approved = await approveQuote(admin, quote, booking, existing.id, customerId);
+        return approved.ok ? { ok: true, outcome: "approved" } : approved;
+      }
+      if (existing.status === "requires_action" && existing.client_secret && existing.amount === quote.totalPence) {
+        return {
+          ok: true,
+          outcome: "pay",
+          clientSecret: existing.client_secret,
+          paymentIntentId: existing.id,
+          amountPence: quote.totalPence,
+          stripeAccountId: account,
+          authenticate: true,
+        };
+      }
+      await releaseHold(stripe, existing.id, account);
+    } catch {
+      // Gone: place a fresh one.
+    }
+  }
+  const outcome = await placeMechanicHold(stripe, {
+    account,
+    stripeCustomerId: booking.stripe_customer_id,
+    paymentMethodId: booking.stripe_payment_method_id,
+    amountPence: quote.totalPence,
+    description: `Additional work on job ${formatJobNumber(booking.job_number)}, booked through Book My Tech`,
+    metadata: { customer_id: customerId, booking_id: booking.id, quote_id: quote.id },
+    onSession: true,
+  });
+  if (outcome.status === "failed") return { ok: false, error: outcome.error };
+  if (!outcome.intentId) return { ok: false, error: "We couldn't authorise your card. Please try again." };
+  await admin
+    .from("job_quotes")
+    .update({ stripe_payment_intent_id: outcome.intentId, stripe_account_id: account, updated_at: new Date().toISOString() })
+    .eq("id", quote.id);
+  if (outcome.status === "held") {
+    const approved = await approveQuote(admin, { ...quote, stripeAccountId: account }, booking, outcome.intentId, customerId);
+    return approved.ok ? { ok: true, outcome: "approved" } : approved;
+  }
+  if (!outcome.clientSecret) return { ok: false, error: "We couldn't authorise your card. Please try again." };
+  return {
+    ok: true,
+    outcome: "pay",
+    clientSecret: outcome.clientSecret,
+    paymentIntentId: outcome.intentId,
+    amountPence: quote.totalPence,
+    stripeAccountId: account,
+    authenticate: true,
+  };
+}
+
+async function cancelIntentQuietly(paymentIntentId: string, account: string | null = null): Promise<void> {
+  await releaseHold(await stripeOrNull(), paymentIntentId, account);
 }

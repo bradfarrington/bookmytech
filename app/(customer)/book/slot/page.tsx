@@ -21,6 +21,8 @@ interface SlotPageProps {
       days?: string;
       /** Set by Stripe when it returns a customer from a 3-D Secure challenge. */
       payment_intent_client_secret?: string;
+      /** Task 88: checkout saves the card, so Stripe returns a SetupIntent's. */
+      setup_intent_client_secret?: string;
     }
   >;
 }
@@ -30,7 +32,7 @@ export default async function SlotPage({ searchParams }: SlotPageProps) {
   const ctx = await loadCheckoutContext(params, "/book/slot");
   const { base, quote } = ctx;
   const time = readTimeParams(params);
-  const returnedIntentSecret = params.payment_intent_client_secret;
+  const returnedIntentSecret = params.setup_intent_client_secret ?? params.payment_intent_client_secret;
 
   // No time chosen yet: back a step. A 3-D Secure return may arrive without the
   // time on the URL, and restores it from the parked draft instead.

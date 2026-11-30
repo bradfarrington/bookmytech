@@ -44,7 +44,7 @@ export default async function CancellationPolicyPage() {
     {
       heading: "How the fee is taken",
       body: [
-        "When you book, we pre-authorise the quoted amount on your card. A pre-authorisation is not a payment; it reserves the funds and nothing leaves your account.",
+        "When you book, your card is saved. When a mechanic accepts, the quoted amount is pre-authorised on your card in the mechanic's name. A pre-authorisation is not a payment; it reserves the funds and nothing leaves your account.",
         "If a cancellation fee applies, we capture only that fee from the pre-authorisation and release the rest immediately. If no fee applies, the whole pre-authorisation is released and you are charged nothing.",
         "Released funds are available again as soon as your bank processes the release. That is usually immediate, but some banks take a few working days to show it.",
       ],

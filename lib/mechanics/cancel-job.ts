@@ -7,6 +7,7 @@ import { renderTemplateEmail } from "@/emails/resolve";
 import { refuse, type MechanicRefusal } from "@/lib/mechanics/refusal";
 import { sendSms } from "@/lib/sms/send-sms";
 import { renderSmsTemplate } from "@/lib/sms/render-template";
+import { releaseBookingHoldForReassign } from "@/lib/payments/booking-hold";
 
 // A mechanic handing back a job they accepted — shared by the website's
 // `cancelOwnJob` (app/actions/mechanic-jobs.ts) and the mechanic app's
@@ -53,8 +54,10 @@ export async function cancelOwnJobFor(
     );
 
   // Release the booking back to the pool: clear the mechanic, drop to
-  // sourcing_mechanic, record the reason. The Stripe PaymentIntent
-  // (stripe_payment_intent_id) is left untouched — held, not cancelled.
+  // sourcing_mechanic, record the reason. Task 88: the hold was placed in
+  // THIS mechanic's name, so it is released; the next mechanic to accept
+  // places their own. (A pre-Task-88 platform hold is left untouched.)
+  await releaseBookingHoldForReassign(admin, bookingId);
   const { error } = await admin
     .from("bookings")
     .update({

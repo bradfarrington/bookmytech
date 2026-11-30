@@ -16,6 +16,7 @@ import { safePriceQuoteLines, type QuoteLineInput } from "./pricing";
 import { QUOTABLE_STATUSES, quoteExpiry, type QuoteKind } from "./status";
 import { notifyCustomerQuoteSent, type QuoteBookingContact } from "./notify";
 import { refuse, type MechanicRefusal } from "@/lib/mechanics/refusal";
+import { releaseHold, stripeOrNull } from "@/lib/payments/mechanic-hold";
 
 // The mechanic's side of quotes and faults (Task 33). Called from the mechanic
 // Server Actions (app/actions/job-quotes.ts, booking-faults.ts), which resolve
@@ -296,7 +297,7 @@ export async function withdrawQuote(mechanicId: string, quoteId: string): Promis
   if (quote.status !== "sent") return refuse("conflict", "Only a quote that's waiting on the customer can be withdrawn.");
 
   // A hold the customer had started but not finished is released.
-  if (quote.stripePaymentIntentId) await cancelIntentQuietly(quote.stripePaymentIntentId);
+  if (quote.stripePaymentIntentId) await cancelIntentQuietly(quote.stripePaymentIntentId, quote.stripeAccountId);
 
   const { error } = await admin
     .from("job_quotes")
@@ -432,16 +433,9 @@ export async function suggestQuoteParts(
   };
 }
 
-async function cancelIntentQuietly(paymentIntentId: string): Promise<void> {
-  try {
-    const { stripe } = await import("@/lib/stripe/server");
-    const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
-    if (intent.status !== "canceled" && intent.status !== "succeeded") {
-      await stripe.paymentIntents.cancel(paymentIntentId);
-    }
-  } catch {
-    // No keys (dev), or already gone — nothing to release.
-  }
+async function cancelIntentQuietly(paymentIntentId: string, account: string | null = null): Promise<void> {
+  // Task 88: a hold on the mechanic's account is released there.
+  await releaseHold(await stripeOrNull(), paymentIntentId, account);
 }
 
 export type { QuoteView };

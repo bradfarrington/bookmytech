@@ -97,11 +97,12 @@ function paymentMeta(
   }
 }
 
-async function retrievePaymentStatus(piId: string | null): Promise<string | null> {
+async function retrievePaymentStatus(piId: string | null, account: string | null = null): Promise<string | null> {
   if (!piId) return null;
   try {
     const { stripe } = await import("@/lib/stripe/server");
-    const pi = await stripe.paymentIntents.retrieve(piId);
+    // Task 88: a hold placed on the mechanic's account is read there.
+    const pi = await stripe.paymentIntents.retrieve(piId, {}, account ? { stripeAccount: account } : undefined);
     return pi.status;
   } catch {
     return null;
@@ -121,7 +122,7 @@ export default async function BookingDetailPage({ params }: PageProps) {
        vehicle_reg, vehicle_make, vehicle_model, mechanic_id,
        repair_node_id, repair_description, vehicle_raw_duration_hours,
        scheduled_at, slot_window, candidate_days, created_at, address_line_1, address_line_2, parking_type,
-       special_instructions, stripe_payment_intent_id, mileage,
+       special_instructions, stripe_payment_intent_id, stripe_account_id, payment_hold_status, mileage,
        reschedule_status, reschedule_proposed_at, reschedule_proposed_by, reschedule_proposed_window, reschedule_note`,
     )
     .eq("id", id)
@@ -172,7 +173,7 @@ export default async function BookingDetailPage({ params }: PageProps) {
         .from("mechanics")
         .select("id, status, profile:profiles!inner(full_name)")
         .order("created_at", { ascending: false }),
-      retrievePaymentStatus(booking.stripe_payment_intent_id),
+      retrievePaymentStatus(booking.stripe_payment_intent_id, booking.stripe_account_id ?? null),
       settlesLikeCustomer ? openCancellationRequest(createAdminClient(), id) : Promise.resolve(null),
     ]);
 

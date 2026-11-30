@@ -16,7 +16,7 @@ import {
   Tile,
   type PillTone,
 } from "@/components/dashboard/ui";
-import { HoldPayment, useResumeHold } from "@/components/customer/hold-payment";
+import { HoldPayment, authenticateMechanicHold, useResumeHold } from "@/components/customer/hold-payment";
 import { formatPrice } from "@/lib/utils";
 import { QUOTE_KIND_LABEL, QUOTE_STATUS_LABEL, isQuoteExpired } from "@/lib/quotes/status";
 import type { QuoteView } from "@/lib/quotes/load";
@@ -95,6 +95,23 @@ export function QuoteApproval({
       const res = await approveQuote(quote.id);
       if (!res.ok) {
         toast.error(res.error);
+        return;
+      }
+      if (res.outcome === "pay" && res.authenticate && res.stripeAccountId) {
+        // Task 88: already held on the mechanic's account with the saved card;
+        // the bank wants to check. No card form — just their bank's step.
+        const failed = await authenticateMechanicHold(res.clientSecret, res.stripeAccountId);
+        if (failed) {
+          toast.error(failed);
+          return;
+        }
+        const confirmed = await confirmQuotePayment(quote.id, res.paymentIntentId);
+        if (!confirmed.ok) {
+          toast.error(confirmed.error);
+          return;
+        }
+        setStage({ phase: "done", outcome: "approved" });
+        router.refresh();
         return;
       }
       if (res.outcome === "pay") {

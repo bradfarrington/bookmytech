@@ -99,6 +99,12 @@ export interface JobDetailProps {
   // Lifecycle
   cancellationReason: string | null;
   rescheduleStatus: string | null;
+  /**
+   * Task 88: the customer's card hold, placed in this mechanic's name when they
+   * accepted. Anything but "held" shows a warning; the job stays theirs and
+   * what to do about it is their call.
+   */
+  paymentHoldStatus?: "held" | "needs_customer" | "failed" | null;
   rescheduleProposedAt: string | null;
   /** Who made the open proposal (0092): "customer", "mechanic", or null (before 0092, the mechanic's). */
   rescheduleProposedBy: string | null;
@@ -178,6 +184,26 @@ export function JobDetail(props: JobDetailProps) {
           Back to jobs
         </Button>
       </Link>
+
+      {(props.paymentHoldStatus === "needs_customer" || props.paymentHoldStatus === "failed") &&
+        !["completed", "cancelled"].includes(props.status) && (
+          <div className="rounded-[16px] border border-amber-200 bg-amber-50 p-4">
+            <p className="text-sm font-semibold text-amber-900">The customer&apos;s card hasn&apos;t been authorised yet</p>
+            <p className="mt-1 text-sm text-amber-800">
+              {props.paymentHoldStatus === "failed"
+                ? "Their card was declined. "
+                : "Their bank wants them to approve the payment. "}
+              We&apos;ve asked them to sort it out. Until they do, the job can&apos;t be charged when you complete it.
+              It&apos;s your call whether to go ahead: message them, or cancel the job if you&apos;d rather not.
+            </p>
+            <Link
+              href={`/mechanic/jobs/${props.bookingId}/messages`}
+              className="mt-2 inline-block text-sm font-semibold text-brand-blue hover:underline"
+            >
+              Message the customer
+            </Link>
+          </div>
+        )}
 
       {/* Header */}
       <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">

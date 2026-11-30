@@ -28,8 +28,10 @@ export async function expireStaleQuotes(): Promise<{ expired: number }> {
     if (row.stripe_payment_intent_id) {
       try {
         const { stripe } = await import("@/lib/stripe/server");
-        const intent = await stripe.paymentIntents.retrieve(row.stripe_payment_intent_id);
-        if (intent.status !== "canceled" && intent.status !== "succeeded") await stripe.paymentIntents.cancel(intent.id);
+        // Task 88: a hold on the mechanic's account is released there.
+        const opts = row.stripe_account_id ? { stripeAccount: row.stripe_account_id as string } : undefined;
+        const intent = await stripe.paymentIntents.retrieve(row.stripe_payment_intent_id, {}, opts);
+        if (intent.status !== "canceled" && intent.status !== "succeeded") await stripe.paymentIntents.cancel(intent.id, {}, opts);
       } catch {
         // No keys, or already gone.
       }

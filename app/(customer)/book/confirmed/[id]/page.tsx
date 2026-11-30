@@ -204,7 +204,13 @@ export default async function ConfirmedPage({ params }: ConfirmedPageProps) {
             <Row label="Address" value={booking.address_line_1} />
           )}
           <Row
-            label={booking.status === "completed" ? "Amount charged" : "Amount pre-authorised"}
+            label={
+              booking.status === "completed"
+                ? "Amount charged"
+                : booking.status === "sourcing_mechanic"
+                  ? "Held when a mechanic accepts"
+                  : "Amount pre-authorised"
+            }
             value={formatPrice(booking.total_pence)}
           />
         </dl>

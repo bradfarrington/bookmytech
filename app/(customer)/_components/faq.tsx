@@ -20,7 +20,7 @@ const FAQS: FaqItem[] = [
   {
     question: "Do I pay upfront?",
     answer:
-      "No. Your card is pre-authorised when you book, and you're only charged when your mechanic completes the job. If they find extra work, nothing more is done or charged unless you approve it.",
+      "No. Your card is pre-authorised when a mechanic accepts your booking, and you're only charged when your mechanic completes the job. If they find extra work, nothing more is done or charged unless you approve it.",
   },
   {
     question: "What areas do you cover?",

@@ -56,7 +56,7 @@ export default async function MechanicJobDetailPage({ params }: PageProps) {
        cancellation_reason, reschedule_status, reschedule_proposed_at,
        reschedule_proposed_by, reschedule_proposed_window, reschedule_note,
        repair_node_id, repair_description, vehicle_raw_duration_hours, service_duration_hours, mileage, hourly_rate_pence,
-       credit_applied_pence, discount_pence`,
+       credit_applied_pence, discount_pence, payment_hold_status`,
     )
     .eq("id", id)
     .maybeSingle();
@@ -332,6 +332,7 @@ export default async function MechanicJobDetailPage({ params }: PageProps) {
     // In-app manuals + technical data (Task 27) need the Data Exchange
     // credentials, not the SSO ones.
     technicalDataEnabled: isHaynesProConfigured(),
+    paymentHoldStatus: (booking.payment_hold_status ?? null) as JobDetailProps["paymentHoldStatus"],
   };
 
   return <JobDetail {...detail} />;

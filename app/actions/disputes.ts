@@ -7,7 +7,7 @@ import { formatPrice, formatJobNumber } from "@/lib/utils";
 import { RESOLUTION_LABELS, mechanicPayoutLine, type ResolutionKind } from "@/lib/disputes/constants";
 import { grantCredit } from "@/lib/credits/credits";
 import { refundPayment } from "@/lib/stripe/refund";
-import { recordRefundClawback } from "@/lib/mechanics/balance";
+import { recordRefundClawback, recordRefundFromMechanicStripe } from "@/lib/mechanics/balance";
 import { applySuspension } from "@/lib/mechanics/suspend";
 import type { BookingCaller } from "@/lib/bookings/ownership";
 import {
@@ -168,7 +168,7 @@ export async function resolveDispute(
   // Money facts for this booking.
   const { data: money } = await admin
     .from("bookings")
-    .select("total_pence, credit_applied_pence, stripe_payment_intent_id, customer_id")
+    .select("total_pence, credit_applied_pence, stripe_payment_intent_id, stripe_account_id, customer_id")
     .eq("id", dispute.booking_id)
     .single();
   const chargedPence = Math.max(0, (money?.total_pence ?? 0) - (money?.credit_applied_pence ?? 0));
@@ -193,7 +193,7 @@ export async function resolveDispute(
       .eq("payload->>dispute_id", disputeId)
       .limit(1);
     if (!prior?.length) {
-      const r = await refundPayment(money.stripe_payment_intent_id, refundPence);
+      const r = await refundPayment(money.stripe_payment_intent_id, refundPence, money.stripe_account_id ?? null);
       if (!r.ok) return { ok: false, error: `Refund failed: ${r.error}. Nothing was changed. Try again.` };
       await admin.from("booking_events").insert({
         booking_id: dispute.booking_id,
@@ -207,7 +207,8 @@ export async function resolveDispute(
       // 2) Recover it from the mechanic — balance goes negative, netted off
       //    their next payout. No mechanic → BMT absorbs it.
       if (booking.mechanic_id) {
-        await recordRefundClawback(
+        // Task 88: a direct charge's refund came out of the mechanic's Stripe balance.
+        await (money.stripe_account_id ? recordRefundFromMechanicStripe : recordRefundClawback)(
           admin,
           booking.mechanic_id,
           dispute.booking_id,

@@ -51,6 +51,19 @@ export const SMS_TEMPLATE_DEFS: readonly SmsTemplateDef[] = [
       "Booking received with Book My Tech (ref {{ref}}). We're finding your mechanic. You'll hear from us shortly.",
   },
   {
+    key: "payment_approval_needed",
+    label: "Approve your payment",
+    description: "Sent to the customer when their mechanic has accepted but the card hold needs their approval (Task 88).",
+    audience: "customer",
+    variables: [
+      { name: "mechanic", description: "Mechanic's name", example: "Sam Rivera" },
+      { name: "ref", description: "Booking reference", example: "00123" },
+      { name: "url", description: "Link to approve it", example: "https://bookmytech.co.uk/dashboard/bookings/…" },
+    ],
+    defaultBody:
+      "Book My Tech: {{mechanic}} has accepted your booking (ref {{ref}}). Your bank needs you to approve the payment: {{url}}",
+  },
+  {
     key: "mechanic_confirmed",
     label: "Mechanic confirmed",
     description: "Sent to the customer when a mechanic accepts their booking (or an admin assigns one).",

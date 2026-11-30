@@ -451,7 +451,7 @@ export function ConfirmCheckout({
     // history.replaceState, not the router: a router navigation would re-render
     // the server component and wipe the state we're about to restore.
     const url = new URL(window.location.href);
-    for (const key of ["payment_intent", "payment_intent_client_secret", "redirect_status"]) {
+    for (const key of ["payment_intent", "payment_intent_client_secret", "setup_intent", "setup_intent_client_secret", "redirect_status"]) {
       url.searchParams.delete(key);
     }
     window.history.replaceState({}, "", url.toString());
@@ -460,8 +460,11 @@ export function ConfirmCheckout({
 
     void (async () => {
       const stripe = await stripePromise;
-      const retrieved = await stripe?.retrievePaymentIntent(secret);
-      const paymentIntent = retrieved?.paymentIntent;
+      // Task 88: checkout saves the card (a SetupIntent); only an older parked
+      // checkout comes back with a PaymentIntent. Both have an id and a status.
+      const paymentIntent = secret.startsWith("seti_")
+        ? (await stripe?.retrieveSetupIntent(secret))?.setupIntent
+        : (await stripe?.retrievePaymentIntent(secret))?.paymentIntent;
 
       if (!paymentIntent) {
         // We can't tell whether the hold landed, so we can't safely offer a
@@ -487,7 +490,9 @@ export function ConfirmCheckout({
           bookingInputFrom(draft.common, {
             paymentMode: "preauth",
             creditAppliedPence: draft.creditAppliedPence,
-            stripePaymentIntentId: paymentIntent.id,
+            ...(paymentIntent.id.startsWith("seti_")
+              ? { stripeSetupIntentId: paymentIntent.id }
+              : { stripePaymentIntentId: paymentIntent.id }),
           }),
         );
         if (!result.ok) {
@@ -703,13 +708,12 @@ export function ConfirmCheckout({
           <ShieldAlert size={20} className="mt-0.5 shrink-0 text-amber-700" />
           <div>
             <p className="text-base font-semibold text-amber-900">
-              We&apos;ve held the funds but couldn&apos;t finish your booking
+              We couldn&apos;t finish your booking
             </p>
             <p className="mt-1 text-sm text-amber-800">
-              Your bank approved the payment, but something went wrong saving your job.
-              Please don&apos;t book again. Get in touch and we&apos;ll sort it out and
-              release the hold if you&apos;d rather start over. Nothing has actually been
-              charged, and the hold releases itself within 7 days.
+              Your card was confirmed, but something went wrong saving your job. Nothing has
+              been taken from your card. Please get in touch and we&apos;ll sort it out, or
+              start your booking again.
             </p>
             {resume.detail && (
               <p className="mt-2 text-[13px] text-amber-800">Details: {resume.detail}</p>
@@ -995,7 +999,7 @@ export function ConfirmCheckout({
           {pending ? "Setting up…" : "Continue to card details"}
         </Button>
         <p className="mt-2 text-center text-[12px] text-text-muted">
-          Your card is pre-authorised, not charged, until the job is complete.
+          Nothing is taken now. Your card is saved, and only held when a mechanic accepts.
         </p>
       </div>
     </div>
@@ -1288,8 +1292,9 @@ function BookingRecap({ c }: { c: ConfirmCommon }) {
 function PaymentSmallPrint() {
   return (
     <p className="text-center text-[12px] leading-[1.5] text-text-muted">
-      No money is taken now. Your card is pre-authorised only, and charged when the job is
-      complete. Cancellation fees can apply, so see our{" "}
+      No money is taken now. Your card is saved, the amount is pre-authorised in your
+      mechanic&apos;s name when they accept, and it&apos;s only taken once the job is complete.
+      Cancellation fees can apply, so see our{" "}
       <Link
         href="/cancellation-policy"
         target="_blank"
@@ -1367,7 +1372,9 @@ function CheckoutForm({
 
       // Place the manual-capture hold now (captured on completion). The hold is
       // always taken: credit only reduces its amount.
-      const { error: confirmError, paymentIntent } = await stripe.confirmPayment({
+      // Task 88: this SAVES the card (a SetupIntent). Nothing is held until a
+      // mechanic accepts; then the hold is placed in their name.
+      const { error: confirmError, setupIntent: paymentIntent } = await stripe.confirmSetup({
         elements,
         confirmParams: {
           payment_method_data: {
@@ -1405,7 +1412,7 @@ function CheckoutForm({
       bookingInputFrom(c, {
         paymentMode: "preauth",
         creditAppliedPence: checkout.creditAppliedPence,
-        stripePaymentIntentId: piId,
+        stripeSetupIntentId: piId,
       }),
     );
     if (!result.ok) {

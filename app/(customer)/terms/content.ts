@@ -424,6 +424,8 @@ export function buildSections(tiers: CancelFeeTiers): LegalSection[] {
   {
     heading: "Payment",
     blocks: [
+      { type: "p", text: "The contract for the work is between you and the mechanic who carries it out. Book My Tech arranges the booking and collects payment on the mechanic's behalf, as their agent for that purpose only." },
+      { type: "p", text: "When you book, your card details are saved securely. When a mechanic accepts your booking, the price is pre-authorised on your card in the mechanic's business name, and it is taken once the mechanic has completed the work. Your bank statement shows the mechanic's business name." },
       { type: "p", text: "Payments made through Book My Tech are processed using Stripe." },
       { type: "p", text: "Stripe is an independent payment service provider." },
       { type: "p", text: "Payment details are processed securely through the payment provider." },
@@ -452,7 +454,7 @@ export function buildSections(tiers: CancelFeeTiers): LegalSection[] {
       },
       { type: "p", text: "These charges reflect time and costs incurred by the mechanic in preparing for or travelling to the appointment, or in inspecting the vehicle and identifying what it actually needs." },
       { type: "p", text: "We will consider genuine exceptional circumstances fairly." },
-      { type: "p", text: "Our Cancellation Policy explains how a cancellation fee is taken from the amount pre-authorised on your card when you book, and how the rest is released." },
+      { type: "p", text: "Our Cancellation Policy explains how a cancellation fee is taken from the amount pre-authorised on your card when your mechanic accepts, and how the rest is released." },
     ],
   },
   {

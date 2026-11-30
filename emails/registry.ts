@@ -370,7 +370,7 @@ export const EMAIL_TEMPLATE_DEFS: readonly EmailTemplateDef[] = [
       {
         id: "holdnote",
         type: "note",
-        text: "No money has left your account yet. Your payment will only be captured once your mechanic has completed the job.",
+        text: "Nothing has been taken. Your card is saved, and the amount is pre-authorised in your mechanic's name when they accept the job. It's only taken once they've finished.",
       },
       { id: "info_sheets", type: "custom", render: "info_sheets" },
       {
@@ -551,6 +551,32 @@ export const EMAIL_TEMPLATE_DEFS: readonly EmailTemplateDef[] = [
       { id: "window_note", type: "custom", render: "optional_note" },
       { id: "next", type: "note", text: "We'll let you know the moment they set off." },
       { id: "track", type: "note", text: "Track your booking any time from your account." },
+    ],
+  },
+  {
+    key: "payment_approval_needed",
+    label: "Approve your payment",
+    description: "Sent to the customer when their mechanic has accepted but the bank wants the customer to approve the card hold, or declined it (Task 88).",
+    category: "customer",
+    subject: "Please approve your payment for {{mechanic}}",
+    preheader: "{{mechanic}} has accepted your booking. Your bank wants you to approve the payment.",
+    variables: [
+      { name: "name", description: "Customer's name", example: "Alex" },
+      { name: "mechanic", description: "Mechanic's name", example: "Sam Rivera" },
+      { name: "ref", description: "Booking reference", example: "00123" },
+      { name: "amount", description: "The amount to authorise", example: "£145.00" },
+      { name: "url", description: "Link to approve it", example: "https://bookmytech.co.uk/dashboard/bookings/…" },
+    ],
+    blocks: [
+      { id: "heading", type: "heading", text: "Please approve your payment" },
+      { id: "greeting", type: "paragraph", text: "Hi {{name}}," },
+      {
+        id: "intro",
+        type: "paragraph",
+        text: "**{{mechanic}}** has accepted your booking (ref {{ref}}), but your bank needs you to approve the **{{amount}}** pre-authorisation before it goes through.",
+      },
+      { id: "cta", type: "button", text: "Approve payment", hrefVar: "url" },
+      { id: "why", type: "note", text: "Nothing is taken until the job is done. If the card doesn't work, you can choose a different one." },
     ],
   },
   {

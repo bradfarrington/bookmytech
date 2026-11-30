@@ -11,7 +11,10 @@ import { formatPrice, siteUrl, formatJobNumber } from "@/lib/utils";
 import { completedBookingCount, grantCredit } from "@/lib/credits/credits";
 import { REFERRAL_BONUS_PENCE } from "@/lib/credits/constants";
 import { recomputeMechanicAggregates } from "@/lib/mechanics/aggregates";
-import { payoutToMechanic } from "@/lib/payments/payout";
+import { payoutToMechanic, settleDirectPayout } from "@/lib/payments/payout";
+import { allocateFees, captureHold } from "@/lib/payments/mechanic-hold";
+import { mechanicBalancePence } from "@/lib/mechanics/balance";
+import { nettedPayout } from "@/lib/earnings";
 import { loadQuotesForBooking, quoteMoney } from "@/lib/quotes/load";
 import { loadRevisionsForBooking, revisionMoney } from "@/lib/revisions/load";
 import { sendPushToCustomer } from "@/lib/push/send";
@@ -209,6 +212,10 @@ export async function setJobMileageFor(
  * It says nothing about the job's status: that is a different refusal, and the
  * app knows the status already.
  */
+/** Task 88: the completion blocker while the customer's card isn't authorised. */
+export const CARD_NOT_AUTHORISED =
+  "The customer's card hasn't been authorised yet, so the job can't be charged. Message the customer and ask them to approve the payment in their booking.";
+
 export async function completionGate(
   admin: ReturnType<typeof createAdminClient>,
   bookingId: string,
@@ -229,6 +236,17 @@ export async function completionGate(
   // what answers a later "that part you fitted failed" claim.
   if (mileage == null)
     return { blocker: "Enter the vehicle's mileage before completing the job.", quotes };
+
+  // Task 88: a booking paid on the mechanic's account is charged from the hold
+  // placed when they accepted. Until the customer's card is authorised there
+  // is nothing to take, so completing (and charging) has to wait.
+  const { data: hold } = await admin
+    .from("bookings")
+    .select("payment_mode, payment_hold_status")
+    .eq("id", bookingId)
+    .maybeSingle();
+  if (hold?.payment_mode === "deferred" && hold.payment_hold_status !== "held")
+    return { blocker: CARD_NOT_AUTHORISED, quotes };
 
   // Quotes (Task 33): a quote still waiting on the customer blocks completion —
   // charging for work the customer hasn't approved is the thing the T&Cs forbid.
@@ -265,7 +283,7 @@ export async function completeAndChargeFor(mechanicId: string, bookingId: string
     .select(
       `id, job_number, status, mechanic_id, customer_id, customer_email, customer_name, customer_phone, total_pence,
        mechanic_payout_pence, credit_applied_pence, payment_mode,
-       stripe_payment_intent_id, repair_description, repair_node_id, mileage, discount_pence`,
+       stripe_payment_intent_id, stripe_account_id, payment_hold_status, repair_description, repair_node_id, mileage, discount_pence`,
     )
     .eq("id", bookingId)
     .single();
@@ -317,32 +335,43 @@ export async function completeAndChargeFor(mechanicId: string, bookingId: string
   );
   const baseChargePence = Math.max(0, chargePence - quotes.approvedNowPence);
 
+  // Task 88: on the mechanic's own account (a direct charge) Book My Tech's
+  // share is taken AT CAPTURE as the application fee, so the split happens
+  // in the same step and nothing is transferred afterwards. Worked out from
+  // figures already stored: the customer pays `chargePence` (+ approved
+  // quotes); the mechanic is owed `mechanic_payout_pence`, less anything they
+  // owe BMT from the ledger; BMT keeps the difference. A discount or credit
+  // bigger than BMT's share makes that negative, and BMT tops the mechanic
+  // up with a transfer (the only transfer left).
+  const directAccount: string | null = booking.stripe_account_id ?? null;
+  const payoutPence = booking.mechanic_payout_pence ?? 0;
+  let direct: { mechanicNetPence: number; recoveredPence: number; topUpPence: number; fees: Map<string, number> } | null = null;
+  if (directAccount && booking.mechanic_id) {
+    const priorBalance = await mechanicBalancePence(admin, booking.mechanic_id);
+    const { transferPence: mechanicNetPence, recoveredPence } = nettedPayout(priorBalance, payoutPence);
+    const plan = [
+      { key: "base", amountPence: baseChargePence },
+      ...quotes.approvedNow
+        .filter((q) => q.stripePaymentIntentId && q.stripeAccountId === directAccount)
+        .map((q) => ({ key: q.id, amountPence: q.totalPence })),
+    ];
+    const capturing = plan.reduce((sum, c) => sum + c.amountPence, 0);
+    const bmtShare = capturing - mechanicNetPence;
+    direct = {
+      mechanicNetPence,
+      recoveredPence,
+      topUpPence: Math.max(0, -bmtShare),
+      fees: allocateFees(plan, Math.max(0, bmtShare)),
+    };
+  }
+
   // Every capture is idempotent: an intent already captured (a retry after a
   // later step failed) is read back rather than captured again.
-  const captureIntent = async (
-    intentId: string,
-    amountToCapture: number,
-  ): Promise<{ ok: true; chargeId: string | null; amount: number } | { ok: false; error: string }> => {
-    try {
-      const current = await stripe!.paymentIntents.retrieve(intentId);
-      const chargeOf = (pi: typeof current) =>
-        typeof pi.latest_charge === "string" ? pi.latest_charge : (pi.latest_charge?.id ?? null);
-      if (current.status === "succeeded") return { ok: true, chargeId: chargeOf(current), amount: current.amount_received };
-      if (amountToCapture <= 0) {
-        await stripe!.paymentIntents.cancel(intentId);
-        return { ok: true, chargeId: null, amount: 0 };
-      }
-      const intent = await stripe!.paymentIntents.capture(intentId, {
-        amount_to_capture: Math.min(amountToCapture, current.amount),
-      });
-      return { ok: true, chargeId: chargeOf(intent), amount: intent.amount_received };
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : "Payment capture failed" };
-    }
-  };
+  const captureIntent = (intentId: string, amountToCapture: number, account: string | null, feeKey: string) =>
+    captureHold(stripe!, intentId, account, amountToCapture, account ? (direct?.fees.get(feeKey) ?? 0) : 0);
 
   if (booking.stripe_payment_intent_id && stripe) {
-    const base = await captureIntent(booking.stripe_payment_intent_id, baseChargePence);
+    const base = await captureIntent(booking.stripe_payment_intent_id, baseChargePence, directAccount, "base");
     if (!base.ok) return refuse("conflict", `Couldn't take payment: ${base.error}. The job stays open. Try again.`);
     captured = true;
     if (base.chargeId) charges.push({ id: base.chargeId, capturedPence: base.amount });
@@ -354,7 +383,7 @@ export async function completeAndChargeFor(mechanicId: string, bookingId: string
         if (quote.stripeChargeId) charges.push({ id: quote.stripeChargeId, capturedPence: quote.totalPence });
         continue;
       }
-      const q = await captureIntent(quote.stripePaymentIntentId, quote.totalPence);
+      const q = await captureIntent(quote.stripePaymentIntentId, quote.totalPence, quote.stripeAccountId, quote.id);
       if (!q.ok) return refuse("conflict", `Couldn't take the payment for the approved quote: ${q.error}. The job stays open. Try again.`);
       captured = true;
       if (q.chargeId) charges.push({ id: q.chargeId, capturedPence: q.amount });
@@ -486,12 +515,28 @@ export async function completeAndChargeFor(mechanicId: string, bookingId: string
   // for reconciliation/retry rather than blocking completion. The mechanics
   // are in lib/payments/payout.ts (Task 37), shared with the on-site and
   // cancellation fees so every payout is written by one piece of code.
-  const payoutPence = booking.mechanic_payout_pence ?? 0;
   // Pay the mechanic when we captured money, or when credit covered the whole
   // total ('free') — in the free case there's no source_transaction, so the
   // payout draws from the platform balance (which funded the credit).
   const shouldPay = payoutPence > 0 && (captured || booking.payment_mode === "free");
-  if (shouldPay && booking.mechanic_id) {
+  if (direct && booking.mechanic_id && directAccount) {
+    // Task 88: already paid — the money landed in the mechanic's own account
+    // at capture. Record it (and top up if BMT-funded money exceeded BMT's share).
+    await settleDirectPayout({
+      admin,
+      stripe,
+      bookingId,
+      mechanicId: booking.mechanic_id,
+      account: directAccount,
+      grossPence: payoutPence,
+      mechanicNetPence: direct.mechanicNetPence,
+      recoveredPence: direct.recoveredPence,
+      topUpPence: direct.topUpPence,
+      description: `Job ${formatJobNumber(booking.job_number)} payout`,
+      actorId: mechanicId,
+      actorRole: "mechanic",
+    });
+  } else if (shouldPay && booking.mechanic_id) {
     await payoutToMechanic({
       admin,
       stripe,

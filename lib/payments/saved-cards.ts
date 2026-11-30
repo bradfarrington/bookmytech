@@ -387,3 +387,44 @@ export async function deleteSavedCardsFor(profileId: string): Promise<void> {
     await admin.from("stripe_customers").delete().eq("stripe_customer_id", row.stripe_customer_id);
   }
 }
+
+/**
+ * For checkout (Task 88): the Stripe Customer every booking's card is saved
+ * on, created on first use, and a session so the card form lists any cards
+ * they already have. Null when Stripe isn't configured or the lookup failed.
+ */
+export async function checkoutCustomerEnsured(
+  owner: CardOwner,
+  surface: CardSurface,
+): Promise<{ customerId: string; customerSessionClientSecret: string | null } | null> {
+  const stripe = await stripeClient();
+  if (!stripe) return null;
+  const admin = createAdminClient();
+  try {
+    const ensured = await ensureCustomer(stripe, admin, owner);
+    if (!ensured.ok) return null;
+    return {
+      customerId: ensured.customerId,
+      customerSessionClientSecret: await customerSessionSecret(stripe, ensured.customerId, surface),
+    };
+  } catch (err) {
+    console.error("[saved cards] checkout customer failed", owner.userId, err);
+    return null;
+  }
+}
+
+/** Whether `paymentMethodId` is a card saved on this profile's Stripe Customer. */
+export async function savedCardBelongsTo(profileId: string, paymentMethodId: string): Promise<string | null> {
+  if (!isPaymentMethodId(paymentMethodId)) return null;
+  const stripe = await stripeClient();
+  if (!stripe) return null;
+  const found = await lookupCustomer(createAdminClient(), profileId);
+  if (!found.ok || !found.customerId) return null;
+  try {
+    const method = await stripe.paymentMethods.retrieve(paymentMethodId);
+    const owner = typeof method.customer === "string" ? method.customer : (method.customer?.id ?? null);
+    return owner === found.customerId ? found.customerId : null;
+  } catch {
+    return null;
+  }
+}

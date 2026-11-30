@@ -171,3 +171,23 @@ export async function rescheduleAvailability(
   for (const window of result.windows) counts[window.window] = window.mechanics;
   return { ok: true, day: result.day, counts };
 }
+
+/**
+ * Task 88: the customer approves the card hold on their booking (the bank
+ * wanted them to, or it was declined and they're trying again). Same core as
+ * POST /api/mobile/v1/bookings/[id]/payment-hold.
+ */
+export async function approveBookingPayment(bookingId: string, paymentMethodId?: string | null) {
+  const caller = await cookieCaller();
+  if (!caller) return { ok: false as const, error: "Please sign in again." };
+  const { approveBookingHoldFor } = await import("@/lib/payments/booking-hold");
+  return approveBookingHoldFor(bookingId, caller.userId, paymentMethodId ?? null);
+}
+
+/** Task 88: after the bank check in the browser, prove and record the hold. */
+export async function confirmBookingPayment(bookingId: string, paymentIntentId: string) {
+  const caller = await cookieCaller();
+  if (!caller) return { ok: false as const, error: "Please sign in again." };
+  const { confirmBookingHoldFor } = await import("@/lib/payments/booking-hold");
+  return confirmBookingHoldFor(bookingId, caller.userId, paymentIntentId);
+}

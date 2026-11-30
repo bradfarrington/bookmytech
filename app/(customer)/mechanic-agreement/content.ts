@@ -131,7 +131,8 @@ export function buildSections(takeRate: number): LegalSection[] {
     heading: "Independent Contractor Status",
     blocks: [
       { type: "p", text: "You are an independent mechanic or automotive business." },
-      { type: "p", text: "Nothing in these Terms creates an employment relationship, partnership, agency or joint venture between you and Book My Tech." },
+      { type: "p", text: "Nothing in these Terms creates an employment relationship, partnership or joint venture between you and Book My Tech." },
+      { type: "p", text: "Book My Tech acts as your agent only for the limited purposes of arranging bookings with customers and collecting customer payments on your behalf, as described under Payments. It has no authority to act for you in any other way." },
       { type: "p", text: "You are responsible for your own:" },
       {
         type: "bullets",
@@ -472,6 +473,12 @@ export function buildSections(takeRate: number): LegalSection[] {
     blocks: [
       { type: "p", text: "Payments for Book My Tech bookings must be processed through the Book My Tech platform." },
       { type: "p", text: "Payments are processed using Stripe." },
+      { type: "p", text: "You are the supplier of the work you carry out. Customer payments for your Book My Tech jobs are taken on your own Stripe account, in your business name, and appear on the customer's bank statement under that name. Book My Tech arranges and collects these payments on your behalf." },
+      { type: "p", text: "The Book My Tech platform fee, and the cost of any parts Book My Tech supplied for the job, are deducted automatically when the payment is taken. Stripe's card processing fees are charged to your Stripe account." },
+      { type: "p", text: "When you accept a job, the customer's card is pre-authorised in your name for the job price. If the customer's bank does not authorise it, the job remains yours and Book My Tech will ask the customer to approve the payment. It is your decision whether to attend before it is authorised, but a job cannot be charged until it is." },
+      { type: "h3", text: "Refunds and chargebacks" },
+      { type: "p", text: "Where Book My Tech agrees a refund with a customer, including through the disputes process, the customer is refunded the agreed amount in full from your Stripe account. The Book My Tech platform fee on that job is not refunded." },
+      { type: "p", text: "If your Stripe balance does not cover a refund or a chargeback, it may become negative. Any negative balance is recovered from your future payments. If you stop using Book My Tech while your balance is negative, you remain liable for the amount owed." },
       { type: "p", text: "You must not request direct payment from a customer for Book My Tech work." },
       { type: "p", text: "This includes:" },
       {

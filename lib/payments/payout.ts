@@ -131,7 +131,116 @@ export async function payoutToMechanic(args: PayoutArgs): Promise<{ transferredP
   return { transferredPence: transferred };
 }
 
+export interface DirectPayoutArgs {
+  admin: ReturnType<typeof createAdminClient>;
+  stripe: Stripe | null;
+  bookingId: string;
+  mechanicId: string;
+  /** The mechanic's connected account the charge was made on. */
+  account: string;
+  /** The mechanic's gross share of the job. */
+  grossPence: number;
+  /** What actually reached them: gross less any debt recovered through the fee. */
+  mechanicNetPence: number;
+  recoveredPence: number;
+  /** BMT-funded discount/credit beyond BMT's share, transferred to them. */
+  topUpPence: number;
+  description: string;
+  actorId: string | null;
+  actorRole: "mechanic" | "customer" | "admin" | "system";
+}
+
+/**
+ * Record a job paid by a DIRECT CHARGE (Task 88). The money is already in the
+ * mechanic's own Stripe account (captured there, Book My Tech's share taken
+ * as the application fee), so nothing is transferred except a top-up when
+ * BMT-funded discount or credit exceeded BMT's share. The ledger reads as
+ * before: the gross earned, and what was paid (directly, plus any top-up).
+ */
+export async function settleDirectPayout(args: DirectPayoutArgs): Promise<void> {
+  const { admin, stripe, bookingId, mechanicId, account, grossPence, mechanicNetPence, recoveredPence, topUpPence, description, actorId, actorRole } = args;
+  if (grossPence <= 0) return;
+  await recordEarning(admin, mechanicId, bookingId, grossPence, description);
+
+  let topUpTransfer: string | null = null;
+  if (topUpPence > 0 && stripe) {
+    try {
+      const transfer = await stripe.transfers.create({
+        amount: topUpPence,
+        currency: "gbp",
+        destination: account,
+        transfer_group: bookingId,
+        description: "Book My Tech-funded discount or credit on this job",
+        metadata: { booking_id: bookingId, mechanic_id: mechanicId, kind: "top_up" },
+      });
+      topUpTransfer = transfer.id;
+    } catch (err) {
+      console.error("Top-up transfer failed for booking", bookingId, err);
+      await admin.from("booking_events").insert({
+        booking_id: bookingId,
+        event_type: "note",
+        actor_role: "system",
+        payload: { note: `Top-up transfer of ${formatPrice(topUpPence)} failed: retry from Stripe.`, amount_pence: topUpPence },
+      });
+    }
+  }
+  const paidDirect = Math.max(0, mechanicNetPence - topUpPence);
+  if (paidDirect > 0) await recordPayout(admin, mechanicId, bookingId, paidDirect, null, `${description} (paid into your Stripe account)`);
+  if (topUpTransfer) await recordPayout(admin, mechanicId, bookingId, topUpPence, topUpTransfer, `${description} (top-up from Book My Tech)`);
+
+  await admin.from("booking_events").insert({
+    booking_id: bookingId,
+    event_type: "payout_transferred",
+    actor_id: actorId,
+    actor_role: actorRole,
+    payload: {
+      amount_pence: mechanicNetPence,
+      gross_payout_pence: grossPence,
+      recovered_pence: recoveredPence,
+      direct_charge: true,
+      stripe_account_id: account,
+      ...(topUpTransfer ? { top_up_pence: topUpPence, transfer_id: topUpTransfer } : {}),
+      description,
+    },
+  });
+  if (recoveredPence > 0) {
+    await admin.from("booking_events").insert({
+      booking_id: bookingId,
+      event_type: "note",
+      actor_role: "system",
+      reason: `Took ${formatPrice(recoveredPence)} extra in Book My Tech's fee on this job to recover the mechanic's outstanding balance.`,
+      payload: { recovered_pence: recoveredPence, gross_payout_pence: grossPence },
+    });
+  }
+  if (mechanicNetPence > 0) {
+    pushMechanicUpdate(mechanicId, { title: payoutTitle(mechanicNetPence), body: description }, { type: "earnings" });
+  }
+}
+
 /** Read the charge id a PaymentIntent produced, whichever shape Stripe returned it in. */
 export function chargeIdOf(intent: Stripe.PaymentIntent): string | null {
   return typeof intent.latest_charge === "string" ? intent.latest_charge : (intent.latest_charge?.id ?? null);
+}
+
+/**
+ * How a charge on the mechanic's own account splits (Task 88): what reaches
+ * the mechanic (their gross share, less any debt they owe BMT), BMT's
+ * application fee (the rest), and a top-up when BMT-funded money means the
+ * charge is smaller than the mechanic's share.
+ */
+export async function directSplit(
+  admin: ReturnType<typeof createAdminClient>,
+  mechanicId: string,
+  chargedPence: number,
+  grossPence: number,
+): Promise<{ applicationFeePence: number; mechanicNetPence: number; recoveredPence: number; topUpPence: number }> {
+  const prior = await mechanicBalancePence(admin, mechanicId);
+  const { transferPence, recoveredPence } = nettedPayout(prior, grossPence);
+  const bmtShare = chargedPence - transferPence;
+  return {
+    applicationFeePence: Math.max(0, bmtShare),
+    mechanicNetPence: transferPence,
+    recoveredPence,
+    topUpPence: Math.max(0, -bmtShare),
+  };
 }
