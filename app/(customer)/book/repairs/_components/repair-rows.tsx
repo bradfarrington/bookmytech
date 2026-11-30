@@ -217,7 +217,7 @@ export function RepairRows({
                   <p className="mt-0.5 text-xs text-text-muted">
                     {node.fixedPrice
                       ? `Fixed price · about ${hours} hour${hours === 1 ? "" : "s"}`
-                      : `Estimated ${node.billedHours} hour${node.billedHours === 1 ? "" : "s"} at our hourly rate`}
+                      : `Estimated ${node.billedHours} hour${node.billedHours === 1 ? "" : "s"} at the hourly rate`}
                     {node.oil && node.oil.pence > 0 && (
                       <>
                         {" · "}includes engine oil, {node.oil.litres} L

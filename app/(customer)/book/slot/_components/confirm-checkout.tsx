@@ -992,7 +992,7 @@ export function ConfirmCheckout({
           iconLeft={pending ? Loader2 : Lock}
           className="font-bold"
         >
-          {pending ? "Setting up…" : "Continue to payment"}
+          {pending ? "Setting up…" : "Continue to card details"}
         </Button>
         <p className="mt-2 text-center text-[12px] text-text-muted">
           Your card is pre-authorised, not charged, until the job is complete.
@@ -1490,8 +1490,8 @@ function CheckoutForm({
         {submitting
           ? "Processing…"
           : alreadyConfirmed
-            ? "Confirm booking"
-            : `Pre-authorise ${formatPrice(checkout.chargePence)}`}
+            ? "Book"
+            : `Book · ${formatPrice(checkout.chargePence)}`}
       </Button>
       <PaymentSmallPrint />
     </form>
@@ -1569,7 +1569,7 @@ function FreeCheckoutForm({
         iconLeft={submitting ? Loader2 : Lock}
         className="font-bold"
       >
-        {submitting ? "Processing…" : "Confirm booking"}
+        {submitting ? "Processing…" : "Book"}
       </Button>
     </form>
   );

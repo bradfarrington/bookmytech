@@ -746,7 +746,7 @@ export const EMAIL_TEMPLATE_DEFS: readonly EmailTemplateDef[] = [
     blocks: [
       { id: "heading", type: "heading", text: "Your quote is ready" },
       { id: "greeting", type: "paragraph", text: "Hi {{name}}," },
-      { id: "intro", type: "paragraph", text: "Here's our price for **{{title}}** on your {{vehicle}}." },
+      { id: "intro", type: "paragraph", text: "Here's the price for **{{title}}** on your {{vehicle}}." },
       { id: "details", type: "custom", render: "optional_note" },
       { id: "total", type: "paragraph", text: "**Total: {{total}}**, parts and labour included." },
       { id: "cta", type: "button", text: "View and book", hrefVar: "url" },

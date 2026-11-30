@@ -74,7 +74,7 @@ export const SMS_TEMPLATE_DEFS: readonly SmsTemplateDef[] = [
       { name: "ref", description: "Booking reference", example: "00123" },
     ],
     defaultBody:
-      "Your replacement Book My Tech mechanic {{mechanic}} is confirmed for {{when}} (ref {{ref}}). Nothing else changes.",
+      "Book My Tech: your replacement mechanic {{mechanic}} is confirmed for {{when}} (ref {{ref}}). Nothing else changes.",
   },
   {
     key: "arrival_window_confirmed",
@@ -101,7 +101,7 @@ export const SMS_TEMPLATE_DEFS: readonly SmsTemplateDef[] = [
       { name: "url", description: "Link to accept or decline", example: "https://bookmytech.co.uk/book/confirmed/…" },
     ],
     defaultBody:
-      "Your Book My Tech mechanic has proposed a new time: {{slot}}. Accept or decline here: {{url}}",
+      "Book My Tech: your mechanic has proposed a new time: {{slot}}. Accept or decline here: {{url}}",
   },
   {
     key: "booking_rescheduled",
@@ -121,7 +121,7 @@ export const SMS_TEMPLATE_DEFS: readonly SmsTemplateDef[] = [
     audience: "customer",
     variables: [],
     defaultBody:
-      "Your Book My Tech mechanic can no longer make it. We're finding you a replacement now and will text you as soon as one accepts.",
+      "Book My Tech: your mechanic can no longer make it. We're finding you a replacement now and will text you as soon as one accepts.",
   },
   {
     key: "mechanic_en_route",
@@ -130,7 +130,7 @@ export const SMS_TEMPLATE_DEFS: readonly SmsTemplateDef[] = [
     audience: "customer",
     variables: [],
     defaultBody:
-      "Your Book My Tech mechanic is on the way. Please make sure your vehicle is accessible.",
+      "Book My Tech: your mechanic is on the way. Please make sure your vehicle is accessible.",
   },
   {
     key: "job_complete_charged",
@@ -180,7 +180,7 @@ export const SMS_TEMPLATE_DEFS: readonly SmsTemplateDef[] = [
       { name: "preview", description: "First ~120 chars of the message", example: "Running 10 mins late, sorry!" },
     ],
     defaultBody:
-      'Your Book My Tech mechanic sent you a message: "{{preview}}". Reply in your dashboard.',
+      'Book My Tech: your mechanic sent you a message: "{{preview}}". Reply in your dashboard.',
   },
   {
     key: "message_nudge",

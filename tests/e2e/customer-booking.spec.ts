@@ -40,7 +40,7 @@ test.skip(
 
 test("§1.1 new-customer checkout prepares an uncaptured full-price hold", async ({ page }) => {
   // The clientSecret (→ PaymentIntent id) comes back in the prepareCheckout
-  // server-action response when "Confirm booking" is clicked.
+  // server-action response when "Book" is clicked.
   let piId: string | null = null;
   page.on("response", async (r) => {
     try {
@@ -52,10 +52,10 @@ test("§1.1 new-customer checkout prepares an uncaptured full-price hold", async
   });
 
   await funnelToCheckout(page, { email: `e2e-guest-${Date.now()}@bookmytech.test` });
-  await page.getByRole("button", { name: /Continue to payment/i }).click();
+  await page.getByRole("button", { name: /Continue to card details/i }).click();
 
   // The card step renders with the full price to pre-authorise.
-  const payBtn = page.getByRole("button", { name: /Pre-authorise/i });
+  const payBtn = page.getByRole("button", { name: /^Book ·/i });
   await expect(payBtn).toBeVisible();
   const shown = (await payBtn.textContent()) ?? "";
   const penceShown = Math.round(parseFloat(shown.replace(/[^0-9.]/g, "")) * 100);
@@ -87,11 +87,11 @@ test.describe("signed-in, credit-covered", () => {
     // confirm step no longer asks for name/email.
     await funnelToCheckout(page);
     await expect(page.getByText(new RegExp(`Booking as`, "i")).first()).toBeVisible();
-    await page.getByRole("button", { name: /Continue to payment/i }).click();
+    await page.getByRole("button", { name: /Continue to card details/i }).click();
 
     // Credit covers the total → the no-card "free" confirm step.
     await expect(page.getByText(/covers this booking in full/i)).toBeVisible();
-    await page.getByRole("button", { name: /Confirm booking/i }).click();
+    await page.getByRole("button", { name: /^Book$/i }).click();
 
     // Confirmation screen with a booking reference.
     await expect(page).toHaveURL(/\/book\/confirmed\/[0-9a-f-]+/, { timeout: 30_000 });

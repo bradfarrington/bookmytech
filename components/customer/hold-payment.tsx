@@ -135,7 +135,7 @@ function HoldPaymentForm({ paymentIntentId, amountPence, customerName, customerE
       </div>
       {error && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-danger">{error}</p>}
       <Button type="submit" size="lg" fullWidth disabled={submitting || !stripe || !elements}>
-        {submitting ? "Authorising…" : `Authorise ${formatPrice(amountPence)}`}
+        {submitting ? "Authorising…" : `Approve · ${formatPrice(amountPence)}`}
       </Button>
       <button type="button" onClick={onBack} className="text-sm font-semibold text-text-muted hover:text-text-primary">
         Back

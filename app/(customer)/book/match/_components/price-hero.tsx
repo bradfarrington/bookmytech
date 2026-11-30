@@ -219,7 +219,7 @@ export function PriceHero({
           <p className="mt-2 text-sm font-semibold text-blue-100">
             {combineSource === "haynespro" ? "Combined" : "Total"} book time on your{" "}
             {vehicleName || "vehicle"}: {hours(combinedRawHours)}
-            {minimumApplied && " · billed as our 1-hour minimum"}
+            {minimumApplied && " · billed as the 1-hour minimum"}
           </p>
         )}
         {!multiJobs && !productsOnly && estimatedHours != null && estimatedHours > 0 && (

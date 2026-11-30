@@ -21,7 +21,7 @@ import {
 // challenge-and-redirect can't be driven from a test — see customer-booking.spec.
 // Everything either side of it is real and is what these tests exercise:
 //
-//   • the draft is written by the APP, not the test: clicking "Pre-authorise"
+//   • the draft is written by the APP, not the test: clicking "Book"
 //     runs saveDraft() synchronously before confirmPayment is ever called, so
 //     the draft lands in sessionStorage even though the confirm then hangs;
 //   • the PaymentIntent is a real one from prepareCheckout, confirmed for real
@@ -53,7 +53,7 @@ function watchForClientSecret(page: Page): () => string | null {
 }
 
 /**
- * Funnel to the card step, click "Pre-authorise", and wait for the draft the
+ * Funnel to the card step, click "Book", and wait for the draft the
  * app parks before confirming. Returns the intent's client secret and the slot
  * URL the return URL is built from.
  */
@@ -62,8 +62,8 @@ async function prepareAndPark(page: Page): Promise<{ secret: string; slotUrl: UR
   await funnelToCheckout(page, { email: `e2e-3ds-${Date.now()}@bookmytech.test` });
   const slotUrl = new URL(page.url());
 
-  await page.getByRole("button", { name: /Continue to payment/i }).click();
-  const payBtn = page.getByRole("button", { name: /Pre-authorise/i });
+  await page.getByRole("button", { name: /Continue to card details/i }).click();
+  const payBtn = page.getByRole("button", { name: /^Book ·/i });
   await expect(payBtn).toBeVisible();
   await expect.poll(readSecret, { timeout: 15_000 }).not.toBeNull();
   const secret = readSecret()!;

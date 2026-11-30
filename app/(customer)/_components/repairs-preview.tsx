@@ -138,9 +138,9 @@ export async function RepairsPreview() {
         <SectionHeading
           tone="dark"
           align="left"
-          eyebrow="What we do"
+          eyebrow="What you can book"
           title="Everything your car needs, without the garage."
-          lead="Book any repair, priced from the manufacturer's repair times for your exact car, or one of our set-price services."
+          lead="Book any repair, priced from the manufacturer's repair times for your exact car, or a set-price service."
         />
 
         <div
