@@ -40,7 +40,7 @@ browser — prefixed `NEXT_PUBLIC_`) · **Required** = app breaks without it.
 | Var | Req | Type | Notes |
 |-----|-----|------|-------|
 | `STRIPE_SECRET_KEY` | ✅ | 🔑 | Stripe → Developers → API keys. Use `sk_test_…` in preview, `sk_live_…` in prod. |
-| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | ✅ | 🌐 | Stripe publishable key (`pk_test_…` / `pk_live_…`). |
+| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | ✅ | 🌐 | Stripe publishable key (`pk_test_…` / `pk_live_…`). Also served to the customer app by `GET /api/mobile/v1/config`, so switching Stripe accounts needs only this + `STRIPE_SECRET_KEY` + a redeploy — no app rebuild. |
 | `STRIPE_WEBHOOK_SECRET` | ✅ | 🔑 | **Not yet in `.env.local`.** Signing secret for `/api/webhooks/stripe`. Prod: create the webhook endpoint in the Stripe dashboard → copy `whsec_…`. Local: `stripe listen --forward-to localhost:3000/api/webhooks/stripe` prints one. |
 
 ## Vehicle lookup (DVLA + DVSA MOT)
