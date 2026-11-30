@@ -41,7 +41,7 @@ browser — prefixed `NEXT_PUBLIC_`) · **Required** = app breaks without it.
 |-----|-----|------|-------|
 | `STRIPE_SECRET_KEY` | ✅ | 🔑 | Stripe → Developers → API keys. Use `sk_test_…` in preview, `sk_live_…` in prod. |
 | `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | ✅ | 🌐 | Stripe publishable key (`pk_test_…` / `pk_live_…`). Also served to the customer app by `GET /api/mobile/v1/config`, so switching Stripe accounts needs only this + `STRIPE_SECRET_KEY` + a redeploy — no app rebuild. |
-| `STRIPE_WEBHOOK_SECRET` | ✅ | 🔑 | **Not yet in `.env.local`.** Signing secret for `/api/webhooks/stripe`. Prod: create the webhook endpoint in the Stripe dashboard → copy `whsec_…`. Local: `stripe listen --forward-to localhost:3000/api/webhooks/stripe` prints one. |
+| `STRIPE_WEBHOOK_SECRET` | ✅ | 🔑 | Signing secret for `/api/webhooks/stripe`. The only event acted on is `account.updated` from mechanics' **connected accounts**. Prod: a webhook endpoint listening to *Connected accounts* (not *Your account*), event `account.updated`, URL `https://<domain>/api/webhooks/stripe` → copy its `whsec_…`. Local: `stripe listen --api-key $STRIPE_SECRET_KEY --print-secret` gives the CLI's secret (stable per account); forward with `--forward-connect-to localhost:3000/api/webhooks/stripe` — plain `--forward-to` never delivers connected-account events. The two secrets differ; never put the local one on Vercel. |
 
 ## Vehicle lookup (DVLA + DVSA MOT)
 
