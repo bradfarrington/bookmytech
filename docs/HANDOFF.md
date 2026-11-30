@@ -119,7 +119,7 @@ You are working on **Book My Tech**, a UK mobile-mechanic booking platform. This
 
 ## Current task
 
-### 📌 2026-11-30: The mechanic is the seller: Stripe direct charges, hold on acceptance (Task 88). Built, not yet run end to end. **Migration 0094 must be applied before this deploys.**
+### 📌 2026-11-30: The mechanic is the seller: Stripe direct charges, hold on acceptance (Task 88). Built and pushed; migration 0094 applied 2026-11-30. Not yet run end to end.
 
 Read `docs/tasks/88-mechanic-is-the-seller.md`. For HMRC, Book My Tech is the platform and the mechanic is the merchant.
 - **Booking:** the card is saved (a SetupIntent) and nothing is held.
@@ -131,12 +131,12 @@ Read `docs/tasks/88-mechanic-is-the-seller.md`. For HMRC, Book My Tech is the pl
 Stage 0 was proved in test mode (results in the task doc).
 
 **Order to release:**
-1. Apply `0094`.
-2. Deploy.
+1. ✅ Apply `0094` (done 2026-11-30).
+2. ✅ Deploy.
 3. Clear the existing mechanics and have them re-onboard (decision C, Brad's go-ahead).
 4. Run book → accept → complete → refund.
 
-**Apps:** customer app (setup-mode sheet, `stripeSetupIntentId`, bank-check step for quotes and revisions, "Approve your payment" banner) and mechanic app (card-not-authorised warning, payout wording). Both have the new columns in their types; run `npm run db:types` after `0094` to confirm, then an EAS build. Old app builds can't check out (they present a PaymentIntent sheet for a SetupIntent); fine while not live.
+**Apps:** customer app (setup-mode sheet, `stripeSetupIntentId`, bank-check step for quotes and revisions, "Approve your payment" banner) and mechanic app (card-not-authorised warning, payout wording). Both have the new columns in their types. Build steps and a test checklist are in each app's `docs/crm-task-88.md` (customer `4674fc2`, mechanic `cc9bc3c`): pull, `npm run db:types`, then the EAS build (build 13). Old app builds can't check out (they present a PaymentIntent sheet for a SetupIntent); fine while not live.
 
 ### 📌 2026-11-27: Parts that depend on the car: belts, air-con, stop-start (Task 87), pushed 2026-11-27 (`e458398`; customer app `5ee21bd`, mechanic app `1d65f0b`); migration 0093 applied
 

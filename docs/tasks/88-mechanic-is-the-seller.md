@@ -1,6 +1,6 @@
 # Task 88: The mechanic is the seller (Stripe direct charges, hold on acceptance)
 
-**Status:** 🟡 **Built 2026-11-30, not yet run end to end.** Stage 0 proved in Stripe test mode; Stages 1–5 built across the website, the API and both apps. Typecheck, lint and all 960 unit tests pass. **Needs migration `0094` applied before the website deploys**, then the existing mechanics cleared and re-onboarded (decision C), then one booking run through: book → accept → complete → refund. Deviations: the hold's state is `bookings.payment_hold_status`, not a new booking status (so no status label changes in the apps); a quote or revision hold uses the customer's saved card with no card form, so the app only shows the bank's own step when it asks.
+**Status:** 🟡 **Built 2026-11-30, not yet run end to end.** Stage 0 proved in Stripe test mode; Stages 1–5 built across the website, the API and both apps. Typecheck, lint and all 960 unit tests pass. Migration `0094` applied 2026-11-30 and pushed. Next: the existing mechanics cleared and re-onboarded (decision C), then one booking run through: book → accept → complete → refund. Deviations: the hold's state is `bookings.payment_hold_status`, not a new booking status (so no status label changes in the apps); a quote or revision hold uses the customer's saved card with no card form, so the app only shows the bank's own step when it asks.
 
 ## Why (Brad, 2026-11-30)
 
