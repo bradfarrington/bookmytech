@@ -1,6 +1,6 @@
 # Task 88: The mechanic is the seller (Stripe direct charges, hold on acceptance)
 
-**Status:** 🟡 **Built 2026-11-30, not yet run end to end.** Stage 0 proved in Stripe test mode; Stages 1–5 built across the website, the API and both apps. Typecheck, lint and all 960 unit tests pass. Migration `0094` applied 2026-11-30 and pushed. Next: the existing mechanics cleared and re-onboarded (decision C), then one booking run through: book → accept → complete → refund. Deviations: the hold's state is `bookings.payment_hold_status`, not a new booking status (so no status label changes in the apps); a quote or revision hold uses the customer's saved card with no card form, so the app only shows the bank's own step when it asks.
+**Status:** 🟡 **Built 2026-11-30, not yet run end to end.** Stage 0 proved in Stripe test mode; Stages 1–5 built across the website, the API and both apps. Typecheck, lint and all 960 unit tests pass. Migration `0094` applied 2026-11-30 and pushed. Apps: build 13 of both submitted to TestFlight and Play internal testing 2026-11-30. Existing mechanics' Stripe links cleared 2026-11-30 (decision C; see below). Next: a mechanic re-onboards from Payouts, then one booking run through: book → accept → complete → refund. Deviations: the hold's state is `bookings.payment_hold_status`, not a new booking status (so no status label changes in the apps); a quote or revision hold uses the customer's saved card with no card form, so the app only shows the bank's own step when it asks.
 
 ## Why (Brad, 2026-11-30)
 
@@ -229,7 +229,7 @@ Run against the BMT sandbox:
 
 ### Stage 5: Onboarding, receipts, wording
 
-- [ ] `card_payments` requested on every new account (old mechanics cleared, decision C); statement-descriptor field. *(Built: `card_payments` on new accounts. No separate statement-name field: the statement uses the name the mechanic gives Stripe at onboarding. Clearing the old mechanics waits for Brad's go-ahead.)*
+- [ ] `card_payments` requested on every new account (old mechanics cleared, decision C); statement-descriptor field. *(Built: `card_payments` on new accounts. No separate statement-name field: the statement uses the name the mechanic gives Stripe at onboarding. Old mechanics cleared 2026-11-30 with Brad's go-ahead: the two mechanics with a Stripe account (both on the previous Stripe test platform, unreachable from the current key) had `stripe_account_id` and the three Stripe flags reset and were set offline. Mechanic rows, profiles, bookings and ledger kept; they re-onboard from Payouts.)*
 - [ ] Receipt and confirmation emails name the mechanic as supplier; mechanic commission statement. *(Deferred: the confirmation email's wording changed, but the receipt still names no supplier and there's no commission statement yet. Next step.)*
 - [x] T&Cs updated. *(Drafted 2026-11-30 in the customer terms and mechanic agreement; for Brad's accountant or solicitor to approve.)*
 
@@ -262,4 +262,4 @@ Not live yet, so no old builds to protect (see memory "Not live yet"), but these
 
 - **(A)** The job stays with the mechanic who accepted. The mechanic sees a "card not authorised yet" warning on the job and can message the customer (§2). **No automatic cancellation and no blocked journey (Brad, 2026-11-30): it's the mechanic's call.** The only hard stop is that completing (charging) waits for the hold.
 - **(B)** Full refund to the customer. The whole amount is recovered from the mechanic's balance, which can go negative, and BMT keeps its commission (§6).
-- **(C)** Still testing, so **the existing mechanics are cleared and everyone onboards from scratch** under the new setup. Nothing runs side by side; no migration of old connected accounts. Clearing the list is done at build time, with Brad's go-ahead at that moment.
+- **(C)** Still testing, so **the existing mechanics are cleared and everyone onboards from scratch** under the new setup. Nothing runs side by side; no migration of old connected accounts. Clearing the list is done at build time, with Brad's go-ahead at that moment. **Done 2026-11-30:** Stripe links reset (not the mechanic accounts themselves).
