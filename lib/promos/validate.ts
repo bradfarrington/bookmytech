@@ -82,6 +82,43 @@ export function validatePromoCode(code: PromoCodeRow | null, ctx: PromoContext):
   return { ok: true, discountPence: Math.min(discountPence, ctx.totalPence) };
 }
 
+export interface RedemptionRow {
+  customer_id: string;
+  status: string;
+  expires_at: string | null;
+}
+
+/**
+ * The two counts `validatePromoCode` takes, from a code's redemption rows.
+ *
+ * Live = redeemed, or reserved and not yet lapsed. EXCEPT this customer's own
+ * reservations, which never count against them: a reservation is opened by
+ * every `prepare`, so the one standing is either this very checkout's (the
+ * booking write re-checking the code it reserved) or an earlier prepare they
+ * walked away from (going back to change the slot, say). Counting it told a
+ * customer with a one-use code "You've already used that code." at the moment
+ * they paid. Their stale reservations are released before a new claim is
+ * taken (lib/promos/apply.ts), and redeem_promo_code still enforces the caps
+ * under its row lock, so this only stops the customer-facing check refusing
+ * them for their own pending claim.
+ */
+export function countLiveRedemptions(
+  rows: readonly RedemptionRow[],
+  customerId: string | null,
+  now: Date,
+): { liveRedemptions: number; customerRedemptions: number } {
+  const nowIso = now.toISOString();
+  const live = rows.filter((r) => {
+    if (r.status === "redeemed") return true;
+    if (r.status !== "reserved" || (r.expires_at ?? "") <= nowIso) return false;
+    return r.customer_id !== customerId;
+  });
+  return {
+    liveRedemptions: live.length,
+    customerRedemptions: live.filter((r) => r.customer_id === customerId).length,
+  };
+}
+
 /**
  * How a total is settled: the discount first, then account credit on what's
  * left, then the card. Discount before credit deliberately — credit is the

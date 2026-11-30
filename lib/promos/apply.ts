@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  countLiveRedemptions,
   normalisePromoCode,
   validatePromoCode,
   PROMO_CODE_RE,
@@ -43,24 +44,20 @@ export async function resolvePromoCode(
   const promoRow = (row as PromoCodeRow | null) ?? null;
   if (!promoRow) return { ok: false, error: "That code isn't valid." };
 
-  // Live = redeemed, or reserved and not yet lapsed. Counted here for the
-  // customer-facing answer; redeem_promo_code counts again under a row lock,
-  // which is what actually enforces the caps.
-  const nowIso = new Date().toISOString();
+  // Counted here for the customer-facing answer, leaving out the customer's
+  // own pending reservations (see countLiveRedemptions); redeem_promo_code
+  // counts again under a row lock, which is what actually enforces the caps.
+  const now = new Date();
   const { data: taken } = await db
     .from("promo_redemptions")
     .select("customer_id, status, expires_at")
     .eq("code_id", promoRow.id);
-  const live = (taken ?? []).filter(
-    (r) => r.status === "redeemed" || (r.status === "reserved" && (r.expires_at ?? "") > nowIso),
-  );
 
   const verdict = validatePromoCode(promoRow, {
-    now: new Date(),
+    now,
     customerId: ctx.customerId,
     totalPence: ctx.totalPence,
-    liveRedemptions: live.length,
-    customerRedemptions: live.filter((r) => r.customer_id === ctx.customerId).length,
+    ...countLiveRedemptions(taken ?? [], ctx.customerId, now),
   });
   if (!verdict.ok) return verdict;
   return { ok: true, promo: { code: promoRow, discountPence: verdict.discountPence } };
@@ -76,6 +73,23 @@ function redeemError(message: string): string {
   return "That discount code is no longer available. Please go back and try again without it.";
 }
 
+/**
+ * Give back this customer's earlier, unfinished claims on a code before taking
+ * a new one. Without it, redeem_promo_code counts the reservation from a
+ * prepare they walked away from (or the one a re-prepare superseded) and
+ * refuses a one-use code with "You've already used that code." for an hour.
+ * Only `reserved` rows: a redemption tied to a booking is never touched.
+ */
+async function releaseOwnReservations(db: SupabaseClient, codeId: string, customerId: string): Promise<void> {
+  const { error } = await db
+    .from("promo_redemptions")
+    .update({ status: "released" })
+    .eq("code_id", codeId)
+    .eq("customer_id", customerId)
+    .eq("status", "reserved");
+  if (error) console.error("[promo] failed to release earlier reservations", codeId, error.message);
+}
+
 /** Hold a redemption against a PaymentIntent while the customer pays. */
 export async function reservePromo(
   db: SupabaseClient,
@@ -83,6 +97,7 @@ export async function reservePromo(
   customerId: string,
   paymentIntentId: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  await releaseOwnReservations(db, promo.code.id, customerId);
   const { error } = await db.rpc("redeem_promo_code", {
     p_code_id: promo.code.id,
     p_customer_id: customerId,
@@ -123,6 +138,11 @@ export async function claimPromoForBooking(
       .maybeSingle();
     if (standing) return { ok: true, redemptionId: standing.id, discountPence: standing.discount_pence };
   }
+  // No reservation for this hold — so any of theirs still standing belongs to
+  // a checkout that isn't this one (e.g. a re-prepare opened a newer intent
+  // while the card sheet confirmed the older). Release it, or it counts
+  // against them below.
+  await releaseOwnReservations(db, promo.code.id, customerId);
   const { data, error } = await db.rpc("redeem_promo_code", {
     p_code_id: promo.code.id,
     p_customer_id: customerId,

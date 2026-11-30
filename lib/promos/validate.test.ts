@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   chargeAfterDiscounts,
+  countLiveRedemptions,
   normalisePromoCode,
   promoOfferLabel,
   validatePromoCode,
@@ -104,5 +105,42 @@ describe("normalisePromoCode + promoOfferLabel", () => {
   it("labels the offer", () => {
     expect(promoOfferLabel({ kind: "percent", value: 10 })).toBe("10% off");
     expect(promoOfferLabel({ kind: "fixed", value: 1500 })).toBe("£15.00 off");
+  });
+});
+
+describe("countLiveRedemptions", () => {
+  const now = new Date("2026-11-30T12:35:00Z");
+  const later = "2026-11-30T13:32:00Z";
+  const earlier = "2026-11-30T12:00:00Z";
+
+  it("never counts the customer's own pending reservation against them", () => {
+    // The live bug: prepare reserved WELCOME10 against the hold, then the
+    // booking write re-checked it and refused "You've already used that code."
+    const counts = countLiveRedemptions([{ customer_id: "u1", status: "reserved", expires_at: later }], "u1", now);
+    expect(counts).toEqual({ liveRedemptions: 0, customerRedemptions: 0 });
+    expect(validatePromoCode(code, { ...ctx, now, ...counts }).ok).toBe(true);
+  });
+
+  it("still counts their redeemed uses", () => {
+    const counts = countLiveRedemptions([{ customer_id: "u1", status: "redeemed", expires_at: null }], "u1", now);
+    expect(counts).toEqual({ liveRedemptions: 1, customerRedemptions: 1 });
+    expect(validatePromoCode(code, { ...ctx, now, ...counts })).toEqual({
+      ok: false,
+      error: "You've already used that code.",
+    });
+  });
+
+  it("counts other customers' live reservations toward the overall cap, not lapsed or released ones", () => {
+    const counts = countLiveRedemptions(
+      [
+        { customer_id: "u2", status: "reserved", expires_at: later },
+        { customer_id: "u3", status: "reserved", expires_at: earlier },
+        { customer_id: "u4", status: "released", expires_at: later },
+        { customer_id: "u5", status: "redeemed", expires_at: null },
+      ],
+      "u1",
+      now,
+    );
+    expect(counts).toEqual({ liveRedemptions: 2, customerRedemptions: 0 });
   });
 });
