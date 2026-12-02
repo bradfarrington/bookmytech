@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { mechanicSharePence } from "@/lib/earnings";
+import { bookingPayoutPence } from "@/lib/earnings";
 import { geocodePostcode, haversineMiles, outwardCode } from "@/lib/geo/postcodes";
 import { repairLinesFor, type BookingRepairRow } from "@/lib/bookings/repair-lines";
 import { ALL_DAY_SLOT, formatBookingWhen } from "@/lib/slots";
@@ -57,6 +57,11 @@ interface OfferedBooking {
   candidate_days: string[] | null;
   total_pence: number | null;
   commission_rate: number | null;
+  mechanic_payout_pence?: number | null;
+  mechanic_take_home_pence?: number | null;
+  stripe_fee_pence?: number | null;
+  discount_pence?: number | null;
+  credit_applied_pence?: number | null;
   special_instructions: string | null;
   repair_node_id: string | null;
   repair_description: string | null;
@@ -64,7 +69,7 @@ interface OfferedBooking {
 }
 
 const BOOKING_COLUMNS =
-  "id, vehicle_reg, vehicle_make, vehicle_model, area, postcode, scheduled_at, slot_window, candidate_days, total_pence, commission_rate, special_instructions, repair_node_id, repair_description, vehicle_raw_duration_hours";
+  "id, vehicle_reg, vehicle_make, vehicle_model, area, postcode, scheduled_at, slot_window, candidate_days, total_pence, commission_rate, mechanic_payout_pence, mechanic_take_home_pence, stripe_fee_pence, discount_pence, credit_applied_pence, special_instructions, repair_node_id, repair_description, vehicle_raw_duration_hours";
 
 /** The mechanic's LIVE offers, newest first. Pass `offerId` for just one. */
 export async function liveOfferSummariesFor(
@@ -128,7 +133,7 @@ export async function liveOfferSummariesFor(
         slotWindow: booking.slot_window,
         candidateDays: booking.candidate_days?.length ? [...booking.candidate_days].sort() : null,
         needsArrivalWindow: booking.slot_window === ALL_DAY_SLOT.window,
-        payoutPence: mechanicSharePence(booking.total_pence ?? 0, booking.commission_rate ?? 0.15),
+        payoutPence: bookingPayoutPence(booking),
         specialInstructions: booking.special_instructions?.trim() || null,
       };
     }),

@@ -441,6 +441,7 @@ async function settleCancellation({
           mechanicNetPence: settled.mechanicNetPence,
           recoveredPence: settled.recoveredPence,
           topUpPence: settled.topUpPence,
+          chargeIds: chargeId ? [chargeId] : [],
           description: `Job ${formatJobNumber(booking.job_number)} cancellation fee`,
           actorId: userId,
           actorRole,

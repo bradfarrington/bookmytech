@@ -22,7 +22,7 @@ The accountant's description:
 - **BMT only sees its own figures.** The payment sits in the mechanic's Stripe account (Stripe **direct charges**), and BMT's account only receives the commission as an application fee.
 - **Mechanics pay Stripe's card fees.** Direct charges do this by default: the fee comes off the mechanic's side, and BMT's commission arrives in full.
 - **Refunds:** BMT starts them from admin and the customer is refunded at once. The money comes out of the mechanic's balance. If that goes into minus, it's recovered from their future jobs.
-- **BMT-funded money stays BMT's cost**: discount codes and account credit reduce BMT's share, never the mechanic's. Where they exceed BMT's share, BMT tops the mechanic up.
+- ~~**BMT-funded money stays BMT's cost**: discount codes and account credit reduce BMT's share, never the mechanic's. Where they exceed BMT's share, BMT tops the mechanic up.~~ **Superseded (Brad, 2026-12-02):** the commission is 15% of what the customer actually pays, after discount and credit, so both are shared. Prompted by job 00139 (£313.62 less £31.36 WELCOME10 = £282.26 charged; the old rule took a £15.68 fee, which Gareth read as "not 15%"). Now BMT takes £42.34 and the mechanic £239.92. The top-up transfer only fires for bookings written before this change.
 - **Wording:** BMT is a service, not the supplier. The booking button says **"Book"**, not "Pay", and the same goes for customer-facing copy everywhere (website, both apps, emails, SMS). Done ahead of this task; see "Wording" below.
 
 ## How money moves today (for reference)

@@ -145,6 +145,8 @@ export interface DirectPayoutArgs {
   recoveredPence: number;
   /** BMT-funded discount/credit beyond BMT's share, transferred to them. */
   topUpPence: number;
+  /** The charges just taken on the mechanic's account, to read Stripe's card fee from. */
+  chargeIds: string[];
   description: string;
   actorId: string | null;
   actorRole: "mechanic" | "customer" | "admin" | "system";
@@ -157,10 +159,29 @@ export interface DirectPayoutArgs {
  * BMT-funded discount or credit exceeded BMT's share. The ledger reads as
  * before: the gross earned, and what was paid (directly, plus any top-up).
  */
-export async function settleDirectPayout(args: DirectPayoutArgs): Promise<void> {
-  const { admin, stripe, bookingId, mechanicId, account, grossPence, mechanicNetPence, recoveredPence, topUpPence, description, actorId, actorRole } = args;
-  if (grossPence <= 0) return;
-  await recordEarning(admin, mechanicId, bookingId, grossPence, description);
+export async function settleDirectPayout(args: DirectPayoutArgs): Promise<{ cardFeePence: number | null }> {
+  const { admin, stripe, bookingId, mechanicId, account, grossPence, mechanicNetPence, recoveredPence, topUpPence, chargeIds, description, actorId, actorRole } = args;
+  if (grossPence <= 0) return { cardFeePence: null };
+
+  // Stripe's card fee comes off the mechanic's side (direct charges). Read the
+  // real figure and keep it on the booking, so every screen's take-home
+  // (bookings.mechanic_take_home_pence, 0095) matches what reaches their bank.
+  // Unreadable (Stripe down, balance not settled yet) → left null and the
+  // screens keep the estimate; scripts/backfill-stripe-fees.mjs fills it later.
+  const cardFeePence = stripe ? await stripeCardFeesPence(stripe, account, chargeIds) : null;
+  const fee = cardFeePence ?? 0;
+  if (cardFeePence != null) {
+    const { data: row } = await admin.from("bookings").select("stripe_fee_pence").eq("id", bookingId).maybeSingle();
+    const { error } = await admin
+      .from("bookings")
+      .update({ stripe_fee_pence: (row?.stripe_fee_pence ?? 0) + cardFeePence })
+      .eq("id", bookingId);
+    if (error) console.error("Couldn't record the Stripe fee for booking", bookingId, error.message);
+  }
+  const feeNote = fee > 0 ? ` (after ${formatPrice(fee)} Stripe card fee)` : "";
+
+  // The ledger records what reached them: the share less the card fee.
+  await recordEarning(admin, mechanicId, bookingId, grossPence - fee, `${description}${feeNote}`);
 
   let topUpTransfer: string | null = null;
   if (topUpPence > 0 && stripe) {
@@ -184,7 +205,7 @@ export async function settleDirectPayout(args: DirectPayoutArgs): Promise<void> 
       });
     }
   }
-  const paidDirect = Math.max(0, mechanicNetPence - topUpPence);
+  const paidDirect = Math.max(0, mechanicNetPence - topUpPence - fee);
   if (paidDirect > 0) await recordPayout(admin, mechanicId, bookingId, paidDirect, null, `${description} (paid into your Stripe account)`);
   if (topUpTransfer) await recordPayout(admin, mechanicId, bookingId, topUpPence, topUpTransfer, `${description} (top-up from Book My Tech)`);
 
@@ -199,6 +220,7 @@ export async function settleDirectPayout(args: DirectPayoutArgs): Promise<void> 
       recovered_pence: recoveredPence,
       direct_charge: true,
       stripe_account_id: account,
+      ...(cardFeePence != null ? { stripe_fee_pence: cardFeePence } : {}),
       ...(topUpTransfer ? { top_up_pence: topUpPence, transfer_id: topUpTransfer } : {}),
       description,
     },
@@ -212,9 +234,33 @@ export async function settleDirectPayout(args: DirectPayoutArgs): Promise<void> 
       payload: { recovered_pence: recoveredPence, gross_payout_pence: grossPence },
     });
   }
-  if (mechanicNetPence > 0) {
-    pushMechanicUpdate(mechanicId, { title: payoutTitle(mechanicNetPence), body: description }, { type: "earnings" });
+  if (mechanicNetPence - fee > 0) {
+    pushMechanicUpdate(mechanicId, { title: payoutTitle(mechanicNetPence - fee), body: description }, { type: "earnings" });
   }
+  return { cardFeePence };
+}
+
+/**
+ * Stripe's processing fee across charges on a mechanic's account, from each
+ * charge's balance transaction (its `stripe_fee` line; the application fee is
+ * a separate line and not counted). Null if any of them can't be read, so a
+ * partial figure never understates it.
+ */
+export async function stripeCardFeesPence(stripe: Stripe, account: string, chargeIds: string[]): Promise<number | null> {
+  if (!chargeIds.length) return null;
+  let total = 0;
+  for (const id of chargeIds) {
+    try {
+      const charge = await stripe.charges.retrieve(id, { expand: ["balance_transaction"] }, { stripeAccount: account });
+      const bt = charge.balance_transaction;
+      if (!bt || typeof bt === "string") return null;
+      total += bt.fee_details.filter((f) => f.type === "stripe_fee").reduce((sum, f) => sum + f.amount, 0);
+    } catch (err) {
+      console.error("Couldn't read the Stripe fee for charge", id, err);
+      return null;
+    }
+  }
+  return total;
 }
 
 /** Read the charge id a PaymentIntent produced, whichever shape Stripe returned it in. */

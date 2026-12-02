@@ -92,7 +92,7 @@ export async function jobViewFor(mechanicId: string, bookingId: string): Promise
     .from("bookings")
     .select(
       `id, status, mechanic_id, postcode, mileage, repair_node_id, repair_description,
-       total_pence, commission_rate, platform_fee_pence, credit_applied_pence, discount_pence`,
+       total_pence, commission_rate, platform_fee_pence, credit_applied_pence, discount_pence, stripe_fee_pence`,
     )
     .eq("id", bookingId)
     .maybeSingle();

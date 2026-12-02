@@ -43,6 +43,7 @@ import type { QuoteView } from "@/lib/quotes/load";
 import { trackEvent } from "@/app/actions/track-event";
 import { FUNNEL_EVENTS } from "@/lib/analytics/events";
 import { availableCreditPence, redeemCreditForBooking } from "@/lib/credits/credits";
+import { reduceSplit } from "@/lib/earnings";
 import { attachPromoRedemption, claimPromoForBooking, reservePromo, resolvePromoCode } from "@/lib/promos/apply";
 import { chargeAfterDiscounts } from "@/lib/promos/validate";
 
@@ -381,6 +382,18 @@ export async function createBooking(
     promoClaim = { redemptionId: claim.redemptionId, code: promoResolution.promo.code.code };
   }
 
+  // BMT's commission and the mechanic's share, on what the customer actually
+  // pays: the total less the discount and the given account credit.
+  const splitAfter = (creditPence: number) => {
+    const s = reduceSplit(
+      { platformFeePence: price.platformFeePence, mechanicPayoutPence: price.mechanicPayoutPence },
+      price.totalPence,
+      discountPence + creditPence,
+      price.commissionRate,
+    );
+    return { platform_fee_pence: s.platformFeePence, mechanic_payout_pence: s.mechanicPayoutPence };
+  };
+
   // The summary ("Renew the alternator + 2 more jobs") — what every one-line
   // reader shows. The individual lines go to booking_repairs below.
   const repairDescription = quote.description;
@@ -447,8 +460,9 @@ export async function createBooking(
       hourly_rate_pence: price.hourlyRatePence,
       parts_price_pence: price.partsPence,
       commission_rate: price.commissionRate,
-      platform_fee_pence: price.platformFeePence,
-      mechanic_payout_pence: price.mechanicPayoutPence,
+      // Commission is on what the customer pays, after the discount and
+      // credit (Brad, 2026-12-02), so both come off the split here.
+      ...splitAfter(passedCredit),
       // Task 88: no hold yet. The card is saved; the hold is placed on the
       // accepting mechanic's account (stripe_payment_intent_id is set then).
       stripe_payment_intent_id: null,
@@ -574,8 +588,15 @@ export async function createBooking(
   if (customerId && passedCredit > 0) {
     const admin = createAdminClient();
     const redeemed = await redeemCreditForBooking(admin, customerId, data.id, passedCredit);
-    if (redeemed > 0) {
-      await admin.from("bookings").update({ credit_applied_pence: redeemed }).eq("id", data.id);
+    if (redeemed > 0 || redeemed !== passedCredit) {
+      await admin
+        .from("bookings")
+        .update({
+          ...(redeemed > 0 ? { credit_applied_pence: redeemed } : {}),
+          // The split assumed `passedCredit`; settle it on what was redeemed.
+          ...(redeemed !== passedCredit ? splitAfter(redeemed) : {}),
+        })
+        .eq("id", data.id);
     }
   }
 
@@ -755,8 +776,8 @@ export async function prepareCheckoutFor(
   // What's in it besides labour, so Confirm can list the parts without a second call.
   const parts = customerPartLines(quote.parts);
 
-  // A discount code, then account credit on what's left (Task 35). Both are
-  // BMT-funded: they reduce the amount held, never the mechanic's payout.
+  // A discount code, then account credit on what's left (Task 35). Both
+  // reduce the amount held; the commission is on what's left (2026-12-02).
   const admin = createAdminClient();
   const resolvedPromo = await resolvePromoCode(admin, input.promoCode, { customerId, totalPence });
   if (!resolvedPromo.ok) return resolvedPromo;

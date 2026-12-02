@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { reduceSplit } from "@/lib/earnings";
 import { bookingRepairRows } from "@/lib/bookings/repair-lines";
 import { catalogueBookingPartRows, insertCatalogueBookingParts } from "@/lib/parts/quote-parts";
 import { loadQuotesForBooking } from "@/lib/quotes/load";
@@ -32,7 +33,7 @@ export async function applyRevision(
   const { data: current } = await admin
     .from("bookings")
     .select(
-      "id, job_number, status, mechanic_id, customer_id, customer_email, customer_name, customer_phone, total_pence, base_price_pence, parts_price_pence, platform_fee_pence, mechanic_payout_pence",
+      "id, job_number, status, mechanic_id, customer_id, customer_email, customer_name, customer_phone, total_pence, base_price_pence, parts_price_pence, platform_fee_pence, mechanic_payout_pence, commission_rate, discount_pence, credit_applied_pence",
     )
     .eq("id", revision.bookingId)
     .single();
@@ -100,6 +101,17 @@ export async function applyRevision(
   // --- The booking itself.
   const first = after.lines[0];
   const totalAfter = after.totalPence + extras.totalPence;
+  // Commission is on what the customer pays (Brad, 2026-12-02): the booking's
+  // discount and credit still come off the revised total's split.
+  const split = reduceSplit(
+    {
+      platformFeePence: after.platformFeePence + extras.platformFeePence,
+      mechanicPayoutPence: after.mechanicPayoutPence + extras.mechanicPayoutPence,
+    },
+    totalAfter,
+    (current.discount_pence ?? 0) + (current.credit_applied_pence ?? 0),
+    Number(current.commission_rate ?? after.commissionRate ?? 0.15),
+  );
   const { error: bookingError } = await admin
     .from("bookings")
     .update({
@@ -114,8 +126,8 @@ export async function applyRevision(
       total_pence: totalAfter,
       base_price_pence: after.basePricePence + extras.labourPence,
       parts_price_pence: after.partsPricePence + extras.partsPence,
-      platform_fee_pence: after.platformFeePence + extras.platformFeePence,
-      mechanic_payout_pence: after.mechanicPayoutPence + extras.mechanicPayoutPence,
+      platform_fee_pence: split.platformFeePence,
+      mechanic_payout_pence: split.mechanicPayoutPence,
     })
     .eq("id", revision.bookingId);
   if (bookingError) return { ok: false, error: bookingError.message };

@@ -101,6 +101,34 @@ export function nettedPayout(
   return { transferPence, recoveredPence };
 }
 
+/**
+ * Commission is on what the customer actually pays (owner decision, Brad
+ * 2026-12-02): the total less any promo discount and account credit. So a
+ * discount or credit is shared, BMT bearing its commission rate of it and the
+ * mechanic the rest. (Task 88 had BMT bear all of it; that is superseded.)
+ *
+ * Takes a split worked out on the full total (`platformFeePence` +
+ * `mechanicPayoutPence`, which may already have BMT-sourced parts or quote
+ * figures folded in) and moves it onto the charge. With nothing else folded
+ * in, the fee comes out at exactly round(charge × rate).
+ */
+export function reduceSplit(
+  split: { platformFeePence: number; mechanicPayoutPence: number },
+  totalPence: number,
+  reductionsPence: number,
+  commissionRate: number,
+): { platformFeePence: number; mechanicPayoutPence: number } {
+  const total = Math.max(0, Math.round(totalPence || 0));
+  const reductions = Math.max(0, Math.min(total, Math.round(reductionsPence || 0)));
+  if (reductions === 0) return { ...split };
+  const rate = Number.isFinite(commissionRate) ? commissionRate : 0.15;
+  const bmtCut = Math.round(total * rate) - Math.round((total - reductions) * rate);
+  return {
+    platformFeePence: Math.max(0, split.platformFeePence - bmtCut),
+    mechanicPayoutPence: Math.max(0, split.mechanicPayoutPence - (reductions - bmtCut)),
+  };
+}
+
 /** Convenience: just the mechanic's take-home pence. */
 export function mechanicSharePence(
   totalPence: number,
@@ -108,4 +136,49 @@ export function mechanicSharePence(
   partsPence = 0,
 ): number {
   return calcEarnings(totalPence, commissionRate, partsPence).mechanicPence;
+}
+
+/**
+ * Stripe's card fee, estimated for a standard UK card: 1.5% + 20p. The
+ * payment is a direct charge on the mechanic's own account (Task 88), so this
+ * comes off their side. The real figure replaces it once the card is charged
+ * (`bookings.stripe_fee_pence`). Migration 0095's `mechanic_take_home_pence`
+ * makes the same estimate in SQL; change both together.
+ */
+export const CARD_FEE_RATE = 0.015;
+export const CARD_FEE_FIXED_PENCE = 20;
+
+export function estimateCardFeePence(chargePence: number): number {
+  const charge = Math.max(0, Math.round(chargePence || 0));
+  return charge > 0 ? Math.round(charge * CARD_FEE_RATE) + CARD_FEE_FIXED_PENCE : 0;
+}
+
+/**
+ * What reaches the mechanic for a booking: `mechanic_take_home_pence` (0095),
+ * which is their share less Stripe's card fee (the real one once charged, an
+ * estimate before). Without that column, it's worked out the same way from
+ * the stored share, or for a row predating that, from the total less discount
+ * and credit. Every screen that shows a job's pay reads it through here, never
+ * `mechanicSharePence` on the full total.
+ */
+export function bookingPayoutPence(b: {
+  mechanic_take_home_pence?: number | null;
+  mechanic_payout_pence?: number | null;
+  stripe_fee_pence?: number | null;
+  total_pence: number | null;
+  commission_rate: number | null;
+  discount_pence?: number | null;
+  credit_applied_pence?: number | null;
+}): number {
+  if (b.mechanic_take_home_pence != null) return b.mechanic_take_home_pence;
+  const total = b.total_pence ?? 0;
+  const rate = b.commission_rate ?? 0.15;
+  const reductions = (b.discount_pence ?? 0) + (b.credit_applied_pence ?? 0);
+  const e = calcEarnings(total, rate);
+  const share =
+    b.mechanic_payout_pence ??
+    reduceSplit({ platformFeePence: e.platformFeePence, mechanicPayoutPence: e.mechanicPence }, total, reductions, rate)
+      .mechanicPayoutPence;
+  const cardFee = b.stripe_fee_pence ?? estimateCardFeePence(total - reductions);
+  return Math.max(0, share - cardFee);
 }

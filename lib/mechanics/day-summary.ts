@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { mechanicSharePence } from "@/lib/earnings";
+import { bookingPayoutPence } from "@/lib/earnings";
 import { geocodePostcode, haversineMiles, outwardCode, type LatLng } from "@/lib/geo/postcodes";
 import { OCCUPYING_STATUSES } from "@/lib/mechanics/arrival-windows";
 import {
@@ -61,10 +61,14 @@ interface DayBooking {
   total_pence: number | null;
   commission_rate: number | null;
   mechanic_payout_pence: number | null;
+  mechanic_take_home_pence: number | null;
+  stripe_fee_pence: number | null;
+  discount_pence: number | null;
+  credit_applied_pence: number | null;
 }
 
 const DAY_COLUMNS =
-  "id, status, postcode, area, scheduled_at, started_at, completed_at, total_pence, commission_rate, mechanic_payout_pence";
+  "id, status, postcode, area, scheduled_at, started_at, completed_at, total_pence, commission_rate, mechanic_payout_pence, mechanic_take_home_pence, stripe_fee_pence, discount_pence, credit_applied_pence";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -83,9 +87,9 @@ export async function mechanicJobsOn(admin: Admin, mechanicId: string, dayKey: s
   return (data ?? []) as DayBooking[];
 }
 
-/** The snapshotted take-home; a booking from before the snapshot works it out. */
-export function payoutOf(b: Pick<DayBooking, "mechanic_payout_pence" | "total_pence" | "commission_rate">): number {
-  return b.mechanic_payout_pence ?? mechanicSharePence(b.total_pence ?? 0, b.commission_rate ?? 0.15);
+/** What reaches the mechanic, after Stripe's card fee (see `bookingPayoutPence`). */
+export function payoutOf(b: Parameters<typeof bookingPayoutPence>[0]): number {
+  return bookingPayoutPence(b);
 }
 
 export function isOpenJob(status: string): boolean {

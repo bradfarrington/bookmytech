@@ -8,8 +8,9 @@ import { DiscountsTable, type DiscountRow } from "./_components/discounts-table"
 
 export const dynamic = "force-dynamic";
 
-// Discount codes the admin sends out (Task 35). A code is BMT-funded: the
-// customer pays less, the mechanic's payout is untouched.
+// Discount codes the admin sends out (Task 35). Since 2026-12-02 (Brad) the
+// commission is on what the customer pays, so a discount is shared between
+// Book My Tech and the mechanic in proportion to the commission.
 //
 // Service-role read: `promo_codes` is admin-only under RLS and this page is
 // behind the proxy admin gate.
@@ -50,9 +51,9 @@ export default async function AdminDiscountsPage() {
           <h1 className="mt-1 text-3xl font-bold tracking-tight text-text-primary">Discounts</h1>
           <p className="mt-1.5 max-w-2xl text-sm text-text-muted">
             Codes you can send to customers: &ldquo;10% off your next booking&rdquo; and the like. A code
-            comes off the booking total before any account credit. <strong>Book My Tech funds it</strong>:
-            the customer pays less and the mechanic is still paid in full, so it comes out of our
-            commission.
+            comes off the booking total before any account credit. <strong>It&rsquo;s shared with the
+            mechanic</strong>: our commission is taken on what the customer actually pays, so on a 15% job
+            we bear 15% of the discount and the mechanic bears the rest.
           </p>
         </div>
         <Link href="/admin/discounts/new">

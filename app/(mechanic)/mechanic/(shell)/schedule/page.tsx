@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { CalendarClock, ChevronRight, MapPin } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { mechanicSharePence } from "@/lib/earnings";
+import { bookingPayoutPence } from "@/lib/earnings";
 import { formatPrice } from "@/lib/utils";
 import { formatBookingWhen } from "@/lib/slots";
 import { Card } from "@/components/ui/card";
@@ -41,6 +41,11 @@ interface BookingRow {
   area: string | null;
   total_pence: number | null;
   commission_rate: number | null;
+  mechanic_payout_pence: number | null;
+  mechanic_take_home_pence: number | null;
+  stripe_fee_pence: number | null;
+  discount_pence: number | null;
+  credit_applied_pence: number | null;
   vehicle_make: string | null;
   vehicle_model: string | null;
   repair_description: string | null;
@@ -106,7 +111,7 @@ export default async function MechanicSchedulePage() {
   const { data: rows } = await supabase
     .from("bookings")
     .select(
-      "id, scheduled_at, slot_window, candidate_days, status, postcode, area, total_pence, commission_rate, vehicle_make, vehicle_model, repair_description",
+      "id, scheduled_at, slot_window, candidate_days, status, postcode, area, total_pence, commission_rate, mechanic_payout_pence, mechanic_take_home_pence, stripe_fee_pence, discount_pence, credit_applied_pence, vehicle_make, vehicle_model, repair_description",
     )
     .eq("mechanic_id", user.id)
     .order("scheduled_at", { ascending: true });
@@ -123,7 +128,7 @@ export default async function MechanicSchedulePage() {
       title: `${b.repair_description ?? "Vehicle repair"} · ${[b.vehicle_make, b.vehicle_model].filter(Boolean).join(" ") || "Vehicle"}`,
       where: b.area ?? b.postcode ?? "Location not set",
       earnings: formatPrice(
-        mechanicSharePence(b.total_pence ?? 0, b.commission_rate ?? 0.15),
+        bookingPayoutPence(b),
       ),
     });
   }

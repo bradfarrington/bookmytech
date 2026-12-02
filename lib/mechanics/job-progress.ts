@@ -14,7 +14,7 @@ import { recomputeMechanicAggregates } from "@/lib/mechanics/aggregates";
 import { payoutToMechanic, settleDirectPayout } from "@/lib/payments/payout";
 import { allocateFees, captureHold } from "@/lib/payments/mechanic-hold";
 import { mechanicBalancePence } from "@/lib/mechanics/balance";
-import { nettedPayout } from "@/lib/earnings";
+import { estimateCardFeePence, nettedPayout } from "@/lib/earnings";
 import { loadQuotesForBooking, quoteMoney } from "@/lib/quotes/load";
 import { loadRevisionsForBooking, revisionMoney } from "@/lib/revisions/load";
 import { sendPushToCustomer } from "@/lib/push/send";
@@ -327,8 +327,9 @@ export async function completeAndChargeFor(mechanicId: string, bookingId: string
   }
   // What the customer actually owes = total minus any account credit applied.
   // The base hold covers that minus whatever approved quotes hold separately.
-  // …minus the promo-code discount too (Task 35) — both it and credit are
-  // BMT-funded, so they reduce what is captured, never the payout.
+  // …minus the promo-code discount too (Task 35). Both reduce what is
+  // captured, and the commission is on what's captured (Brad, 2026-12-02), so
+  // `mechanic_payout_pence` already has the mechanic's share of them off.
   const chargePence = Math.max(
     0,
     (booking.total_pence ?? 0) - (booking.credit_applied_pence ?? 0) - (booking.discount_pence ?? 0),
@@ -340,9 +341,9 @@ export async function completeAndChargeFor(mechanicId: string, bookingId: string
   // in the same step and nothing is transferred afterwards. Worked out from
   // figures already stored: the customer pays `chargePence` (+ approved
   // quotes); the mechanic is owed `mechanic_payout_pence`, less anything they
-  // owe BMT from the ledger; BMT keeps the difference. A discount or credit
-  // bigger than BMT's share makes that negative, and BMT tops the mechanic
-  // up with a transfer (the only transfer left).
+  // owe BMT from the ledger; BMT keeps the difference. That can only go
+  // negative on a booking written before 2026-12-02 (when BMT bore the whole
+  // discount); BMT then tops the mechanic up with a transfer.
   const directAccount: string | null = booking.stripe_account_id ?? null;
   const payoutPence = booking.mechanic_payout_pence ?? 0;
   let direct: { mechanicNetPence: number; recoveredPence: number; topUpPence: number; fees: Map<string, number> } | null = null;
@@ -519,10 +520,15 @@ export async function completeAndChargeFor(mechanicId: string, bookingId: string
   // total ('free') — in the free case there's no source_transaction, so the
   // payout draws from the platform balance (which funded the credit).
   const shouldPay = payoutPence > 0 && (captured || booking.payment_mode === "free");
+  // What reaches the mechanic. On their own account (direct charge) Stripe's
+  // card fee comes off it: the real one when it could be read, else the
+  // estimate the screens showed. On the old platform model BMT paid it.
+  let takeHomePence = payoutPence;
   if (direct && booking.mechanic_id && directAccount) {
     // Task 88: already paid — the money landed in the mechanic's own account
-    // at capture. Record it (and top up if BMT-funded money exceeded BMT's share).
-    await settleDirectPayout({
+    // at capture. Record it, with Stripe's card fee (and top up a booking
+    // written before 2026-12-02 whose discount exceeded BMT's share).
+    const { cardFeePence } = await settleDirectPayout({
       admin,
       stripe,
       bookingId,
@@ -532,10 +538,12 @@ export async function completeAndChargeFor(mechanicId: string, bookingId: string
       mechanicNetPence: direct.mechanicNetPence,
       recoveredPence: direct.recoveredPence,
       topUpPence: direct.topUpPence,
+      chargeIds: charges.map((c) => c.id),
       description: `Job ${formatJobNumber(booking.job_number)} payout`,
       actorId: mechanicId,
       actorRole: "mechanic",
     });
+    takeHomePence = Math.max(0, payoutPence - (cardFeePence ?? estimateCardFeePence(chargePence)));
   } else if (shouldPay && booking.mechanic_id) {
     await payoutToMechanic({
       admin,
@@ -620,5 +628,5 @@ export async function completeAndChargeFor(mechanicId: string, bookingId: string
   }
 
   revalidate(bookingId);
-  return { ok: true, chargedPence: chargePence, payoutPence };
+  return { ok: true, chargedPence: chargePence, payoutPence: takeHomePence };
 }

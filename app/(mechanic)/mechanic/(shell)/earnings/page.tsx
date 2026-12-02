@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { PoundSterling, Folder, Calculator, TrendingUp } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { KPI } from "@/components/ui/kpi";
-import { mechanicSharePence } from "@/lib/earnings";
+import { bookingPayoutPence } from "@/lib/earnings";
 import { formatPrice } from "@/lib/utils";
 import { Overline } from "@/components/ui/overline";
 import { EarningsChart, type EarningsPoint } from "./_components/earnings-chart";
@@ -14,6 +14,10 @@ interface CompletedRow {
   total_pence: number | null;
   commission_rate: number | null;
   mechanic_payout_pence: number | null;
+  mechanic_take_home_pence: number | null;
+  stripe_fee_pence: number | null;
+  discount_pence: number | null;
+  credit_applied_pence: number | null;
   completed_at: string | null;
 }
 
@@ -73,7 +77,7 @@ export default async function MechanicEarningsPage() {
   const since = new Date(Date.now() - CHART_DAYS * MS_DAY).toISOString();
   const { data: completedRows } = await supabase
     .from("bookings")
-    .select("total_pence, commission_rate, mechanic_payout_pence, completed_at")
+    .select("total_pence, commission_rate, mechanic_payout_pence, mechanic_take_home_pence, stripe_fee_pence, discount_pence, credit_applied_pence, completed_at")
     .eq("mechanic_id", user.id)
     .eq("status", "completed")
     .gte("completed_at", since)
@@ -96,11 +100,9 @@ export default async function MechanicEarningsPage() {
 
   for (const c of completed) {
     if (!c.completed_at) continue;
-    // Prefer the payout snapshotted on the booking at creation (Task 08);
-    // fall back to the live calc for legacy rows predating the column.
-    const share =
-      c.mechanic_payout_pence ??
-      mechanicSharePence(c.total_pence ?? 0, c.commission_rate ?? 0.15);
+    // The payout snapshotted on the booking (Task 08), or the live calc for
+    // legacy rows predating the column.
+    const share = bookingPayoutPence(c);
     const when = new Date(c.completed_at);
 
     const key = localISODate(when);

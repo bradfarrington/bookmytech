@@ -51,7 +51,7 @@ interface HoldBooking {
   payment_hold_status: string | null;
 }
 
-/** What the customer owes on the base booking: the total less BMT-funded discount and credit. */
+/** What the customer owes on the base booking: the total less discount and credit. */
 export function bookingChargePence(b: Pick<HoldBooking, "total_pence" | "credit_applied_pence" | "discount_pence">): number {
   return Math.max(0, (b.total_pence ?? 0) - (b.credit_applied_pence ?? 0) - (b.discount_pence ?? 0));
 }

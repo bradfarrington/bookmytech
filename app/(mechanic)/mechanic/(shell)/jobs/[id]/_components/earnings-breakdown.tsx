@@ -1,23 +1,37 @@
-import { calcEarnings } from "@/lib/earnings";
 import { formatPrice } from "@/lib/utils";
 
-// Earnings breakdown for the job-detail view. Pure presentational. Commission
-// is on the WHOLE total (owner decision) so the platform fee never changes with
-// sourcing — only the parts money moves:
+// Earnings breakdown for the job-detail view. Pure presentational; the figures
+// come from jobMoney (lib/mechanics/job-money.ts), the same sum the mechanic
+// app is served. Commission is on what the customer pays, after any discount
+// and account credit (Brad, 2026-12-02), and never changes with sourcing.
+// Only the parts money moves:
 //   - self-sourced parts stay in the payout (the mechanic fronts & keeps them)
 //   - BMT-sourced parts come OFF the payout (BMT supplies & keeps that money)
-// So: You receive = total − fee − (BMT-sourced parts). Matches the
-// mechanic_payout_pence the server recomputes on every sourcing change.
-// Commission rate is whatever is locked on the booking, never hardcoded.
+// Stripe's card fee comes off the mechanic's side too (Task 88 direct charges):
+// an estimate until the card is charged, then the real figure.
+// So: You receive = customer pays − fee − (BMT-sourced parts) − card fee.
 
 export function EarningsBreakdown({
   totalPence,
+  discountPence = 0,
+  creditPence = 0,
+  platformFeePence,
+  cardFeePence = 0,
+  cardFeeEstimated = true,
   commissionRate,
   partsPence = 0,
   bmtPartsPence = 0,
   approvedExtrasPence = 0,
 }: {
+  /** The job's full price, before discount and credit. */
   totalPence: number;
+  discountPence?: number;
+  creditPence?: number;
+  /** BMT's fee, as stored on the booking (on what the customer pays). */
+  platformFeePence: number;
+  /** Stripe's card fee: the real one once charged, an estimate before. */
+  cardFeePence?: number;
+  cardFeeEstimated?: boolean;
   commissionRate: number;
   /** Total parts on the booking (BMT price). */
   partsPence?: number;
@@ -26,20 +40,28 @@ export function EarningsBreakdown({
   /** Approved quotes for extra work on this visit (Task 33) — already inside totalPence. */
   approvedExtrasPence?: number;
 }) {
-  const e = calcEarnings(totalPence, commissionRate);
-  const ratePct = Math.round(e.commissionRate * 1000) / 10; // 0.15 → 15
+  const ratePct = Math.round(commissionRate * 1000) / 10; // 0.15 → 15
+  const customerPence = Math.max(0, totalPence - discountPence - creditPence);
   const selfParts = Math.max(0, partsPence - bmtPartsPence);
-  const youReceive = Math.max(0, e.customerPence - e.platformFeePence - bmtPartsPence);
+  const youReceive = Math.max(0, customerPence - platformFeePence - bmtPartsPence - cardFeePence);
+  const reductions = [
+    discountPence > 0 ? `${formatPrice(discountPence)} discount` : null,
+    creditPence > 0 ? `${formatPrice(creditPence)} account credit` : null,
+  ].filter(Boolean);
 
   return (
     <div className="space-y-2.5">
-      <BreakdownRow label="Customer pays" value={formatPrice(e.customerPence)} />
+      <BreakdownRow
+        label="Customer pays"
+        value={formatPrice(customerPence)}
+        hint={reductions.length ? `${formatPrice(totalPence)} less ${reductions.join(" and ")}` : undefined}
+      />
       {approvedExtrasPence > 0 && (
         <BreakdownRow label="of which approved extra work" value={`+ ${formatPrice(approvedExtrasPence)}`} muted />
       )}
       <BreakdownRow
         label={`Platform fee (${ratePct}%)`}
-        value={`– ${formatPrice(e.platformFeePence)}`}
+        value={`– ${formatPrice(platformFeePence)}`}
         muted
       />
       {bmtPartsPence > 0 && (
@@ -48,6 +70,14 @@ export function EarningsBreakdown({
           value={`– ${formatPrice(bmtPartsPence)}`}
           muted
           hint="BMT supplies these; their cost comes off your payout"
+        />
+      )}
+      {cardFeePence > 0 && (
+        <BreakdownRow
+          label={cardFeeEstimated ? "Stripe card fee (estimate)" : "Stripe card fee"}
+          value={`– ${formatPrice(cardFeePence)}`}
+          muted
+          hint={cardFeeEstimated ? "The exact fee shows once the customer's card is charged" : undefined}
         />
       )}
       <div className="my-1 border-t border-border" />
@@ -63,7 +93,7 @@ export function EarningsBreakdown({
         </p>
       )}
       <p className="text-xs text-text-muted">
-        Paid out after you complete the job.
+        Stripe pays it into your bank, usually 7 days after the job.
       </p>
     </div>
   );

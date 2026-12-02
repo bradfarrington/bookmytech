@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { geocodePostcode, haversineMiles, type LatLng } from "@/lib/geo/postcodes";
-import { mechanicSharePence } from "@/lib/earnings";
+import { bookingPayoutPence } from "@/lib/earnings";
 import { formatPrice } from "@/lib/utils";
 import { ALL_DAY_SLOT, formatBookingWhen, isFlexibleBooking } from "@/lib/slots";
 import { KpiCards, type MechanicKpis } from "./_components/kpi-cards";
@@ -45,6 +45,11 @@ interface BookingJoin {
   candidate_days: string[] | null;
   total_pence: number | null;
   commission_rate: number | null;
+  mechanic_payout_pence: number | null;
+  mechanic_take_home_pence: number | null;
+  stripe_fee_pence: number | null;
+  discount_pence: number | null;
+  credit_applied_pence: number | null;
   repair_description: string | null;
 }
 
@@ -58,6 +63,11 @@ interface ScheduleRow {
   area: string | null;
   total_pence: number | null;
   commission_rate: number | null;
+  mechanic_payout_pence: number | null;
+  mechanic_take_home_pence: number | null;
+  stripe_fee_pence: number | null;
+  discount_pence: number | null;
+  credit_applied_pence: number | null;
   vehicle_make: string | null;
   vehicle_model: string | null;
   repair_description: string | null;
@@ -66,6 +76,11 @@ interface ScheduleRow {
 interface CompletedRow {
   total_pence: number | null;
   commission_rate: number | null;
+  mechanic_payout_pence: number | null;
+  mechanic_take_home_pence: number | null;
+  stripe_fee_pence: number | null;
+  discount_pence: number | null;
+  credit_applied_pence: number | null;
   completed_at: string | null;
 }
 
@@ -108,7 +123,7 @@ export default async function MechanicJobsPage() {
   const { data: offerRows } = await supabase
     .from("job_offers")
     .select(
-      "id, offered_at, booking:bookings(id, vehicle_reg, vehicle_make, vehicle_model, area, postcode, scheduled_at, slot_window, candidate_days, total_pence, commission_rate, repair_description)",
+      "id, offered_at, booking:bookings(id, vehicle_reg, vehicle_make, vehicle_model, area, postcode, scheduled_at, slot_window, candidate_days, total_pence, commission_rate, mechanic_payout_pence, mechanic_take_home_pence, stripe_fee_pence, discount_pence, credit_applied_pence, repair_description)",
     )
     .eq("mechanic_id", user.id)
     .is("response", null)
@@ -135,7 +150,7 @@ export default async function MechanicJobsPage() {
       area: b.area ?? b.postcode ?? "Location not set",
       distanceLabel,
       slot: formatBookingWhen(b, { relative: true }),
-      earningsPence: mechanicSharePence(b.total_pence ?? 0, b.commission_rate ?? 0.15),
+      earningsPence: bookingPayoutPence(b),
     });
   }
 
@@ -143,7 +158,7 @@ export default async function MechanicJobsPage() {
   const { data: bookingRows } = await supabase
     .from("bookings")
     .select(
-      "id, scheduled_at, slot_window, candidate_days, status, postcode, area, total_pence, commission_rate, vehicle_make, vehicle_model, repair_description",
+      "id, scheduled_at, slot_window, candidate_days, status, postcode, area, total_pence, commission_rate, mechanic_payout_pence, mechanic_take_home_pence, stripe_fee_pence, discount_pence, credit_applied_pence, vehicle_make, vehicle_model, repair_description",
     )
     .eq("mechanic_id", user.id)
     .gte("scheduled_at", startOfToday().toISOString())
@@ -171,7 +186,7 @@ export default async function MechanicJobsPage() {
       const isUpcoming = UPCOMING_STATUSES.includes(status);
       if (isUpcoming) {
         jobsToday += 1;
-        bookedTodayPence += mechanicSharePence(b.total_pence ?? 0, b.commission_rate ?? 0.15);
+        bookedTodayPence += bookingPayoutPence(b);
       }
       const isNext = isUpcoming && nextAssigned;
       if (isNext) nextAssigned = false;
@@ -194,7 +209,7 @@ export default async function MechanicJobsPage() {
         time,
         title,
         where: b.area ?? b.postcode ?? "Location not set",
-        earnings: formatPrice(mechanicSharePence(b.total_pence ?? 0, b.commission_rate ?? 0.15)),
+        earnings: formatPrice(bookingPayoutPence(b)),
         status,
         isNext,
         // A confirmed all-day job still needs its 2-hour window picking (Task 21);
@@ -219,7 +234,7 @@ export default async function MechanicJobsPage() {
   // --- KPIs -----------------------------------------------------------------
   const { data: completed } = await supabase
     .from("bookings")
-    .select("total_pence, commission_rate, completed_at")
+    .select("total_pence, commission_rate, mechanic_payout_pence, mechanic_take_home_pence, stripe_fee_pence, discount_pence, credit_applied_pence, completed_at")
     .eq("mechanic_id", user.id)
     .eq("status", "completed");
 
@@ -230,7 +245,7 @@ export default async function MechanicJobsPage() {
     if (!c.completed_at) continue;
     const t = new Date(c.completed_at).getTime();
     if (t >= todayStartMs) {
-      todayEarningsPence += mechanicSharePence(c.total_pence ?? 0, c.commission_rate ?? 0.15);
+      todayEarningsPence += bookingPayoutPence(c);
     }
     if (t >= weekStartMs) jobsThisWeek += 1;
   }

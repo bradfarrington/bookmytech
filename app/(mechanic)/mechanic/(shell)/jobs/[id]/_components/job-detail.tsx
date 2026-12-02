@@ -89,6 +89,11 @@ export interface JobDetailProps {
   address: string;
   // Earnings
   totalPence: number;
+  discountPence: number;
+  creditPence: number;
+  platformFeePence: number;
+  cardFeePence: number;
+  cardFeeEstimated: boolean;
   commissionRate: number;
   // Parts
   parts: JobPart[];
@@ -495,6 +500,11 @@ export function JobDetail(props: JobDetailProps) {
             <CardTitle icon={Receipt}>Earnings breakdown</CardTitle>
             <EarningsBreakdown
               totalPence={props.totalPence}
+              discountPence={props.discountPence}
+              creditPence={props.creditPence}
+              platformFeePence={props.platformFeePence}
+              cardFeePence={props.cardFeePence}
+              cardFeeEstimated={props.cardFeeEstimated}
               commissionRate={props.commissionRate}
               partsPence={props.partsPence}
               bmtPartsPence={props.bmtPartsPence}

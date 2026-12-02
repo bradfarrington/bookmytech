@@ -106,14 +106,15 @@ export async function setPartSourcingFor(
 
 /**
  * Recompute and persist the booking's snapshotted payout from its parts
- * sourcing (`mechanic_payout_pence = total − fee − Σ bmt`), and hand back the
+ * sourcing (`mechanic_payout_pence = charge − fee − Σ bmt`, where the
+ * charge is the total less discount and credit), and hand back the
  * figure the job screen shows.
  */
 async function recomputePayout(admin: Admin, bookingId: string): Promise<number> {
   const [{ data: booking }, { data: parts }] = await Promise.all([
     admin
       .from("bookings")
-      .select("total_pence, platform_fee_pence, commission_rate")
+      .select("total_pence, platform_fee_pence, commission_rate, discount_pence, credit_applied_pence, stripe_fee_pence")
       .eq("id", bookingId)
       .single(),
     admin.from("booking_parts").select("total_pence, sourcing").eq("booking_id", bookingId),
@@ -121,7 +122,8 @@ async function recomputePayout(admin: Admin, bookingId: string): Promise<number>
   if (!booking) return 0;
 
   const money = jobMoney(booking, parts ?? []);
-  const payout = Math.max(0, money.customerPaysPence - (booking.platform_fee_pence ?? 0) - money.bmtPartsPence);
-  await admin.from("bookings").update({ mechanic_payout_pence: payout }).eq("id", bookingId);
+  // The stored share is before Stripe's card fee: it's what the payment split
+  // is worked from. The screens get the take-home after the fee.
+  await admin.from("bookings").update({ mechanic_payout_pence: money.sharePence }).eq("id", bookingId);
   return money.payoutPence;
 }

@@ -119,6 +119,30 @@ You are working on **Book My Tech**, a UK mobile-mechanic booking platform. This
 
 ## Current task
 
+### 📌 2026-12-02: Commission on what the customer pays, and the mechanic sees pay after Stripe's card fee. Committed, NOT pushed; migration 0095 NOT yet applied.
+
+From Gareth's test jobs 00139/00140. Stripe's "Book My Tech fee" didn't look like 15% (BMT was absorbing the whole WELCOME10 discount), and the mechanic app showed more than reached the bank (Stripe's card fee was never shown). Decisions (Brad, 2026-12-02, in `docs/tasks/88-mechanic-is-the-seller.md` and `docs/02-data-model.md`):
+- **Commission is 15% of what the customer actually pays**, after the discount AND account credit. The mechanic now bears their 85% share of a discount. This replaces Task 88's "BMT-funded" rule. `reduceSplit` in `lib/earnings.ts` is applied at booking and on every revision. Consequence: a booking fully covered by credit or a 100% code pays the mechanic £0. Job 00139 is now a £42.34 fee and £239.92 to the mechanic (was £15.68 / £266.58).
+- **Mechanics see their pay after Stripe's card fee**: an estimate (1.5% + 20p, a standard UK card) until the card is charged, then the real fee read from Stripe at capture (`settleDirectPayout` → `stripeCardFeesPence`). Migration `0095` adds `bookings.stripe_fee_pence` and a generated `bookings.mechanic_take_home_pence`; every screen reads the take-home. `mechanic_payout_pence` stays the share BEFORE the card fee, because the Stripe split is worked from it. The ledger's earning and payout rows are now after the fee too, so the earnings totals match the bank.
+- **Payout wording**: "paid 24 hours after" / "same day" is now "Stripe pays it into your bank, usually 7 days after the job" (the account's Stripe `delay_days` is 7).
+- Admin Discounts page no longer says the mechanic is paid in full.
+
+**Order to release (Brad):**
+1. **Apply `supabase/migrations/0095_mechanic_take_home.sql`** in the Supabase SQL editor. Do this FIRST: the website's mechanic job, offer, jobs, schedule and earnings pages select the new columns and will error without them.
+2. **Push and deploy the website** (`git push`).
+3. **Backfill the fee on jobs already charged:** `node scripts/backfill-stripe-fees.mjs` (dry run), then `node scripts/backfill-stripe-fees.mjs --write`. Expect job 00139 at £9.09 and 00140 at £5.96. It reads Stripe only and writes `bookings.stripe_fee_pence`. Safe to re-run; it also retries any fee Stripe couldn't give at the time.
+4. **Mechanic app (build 15; build 14 was a no-change build on 1 Dec):** pull, `npm run db:types`, `npx tsc --noEmit`, then the EAS build. The checklist is `bmt-mechanic-app/docs/crm-commission-and-card-fee.md`; release notes are in `RELEASE_NOTES.md`.
+5. **Customer app:** run `npm run db:types` and commit the result (an additive schema change). No rebuild needed: nothing the customer sees changed.
+6. **Test** with Stripe's UK test card `4000 0082 6000 0000`. With it the estimated and real card fees should match (4242 is a US card, charged about 3.15% + 20p).
+
+**Mobile API changes (`/api/mobile/v1/mechanic/`):**
+- `money.payoutPence` (job), the offers' `payoutPence`, and `payoutPence` from complete / end-on-site / parts sourcing are now **after** the card fee.
+- `money.customerPaysPence` is now what the customer pays (after discount and credit), not the full total.
+- New optional fields: `money.totalPence`, `discountPence`, `creditPence`, `sharePence`, `cardFeePence`, `cardFeeEstimated`.
+- Old builds keep working and show the bank figure. Their breakdown just lacks the card fee line, so it won’t quite add up until build 15.
+
+**Not done / to watch:** no end-to-end booking run yet. Run book (with WELCOME10) → accept → complete, then check that Stripe's application fee is 15% of the payment and the app's "You receive" equals Stripe's net. Pre-existing lint error on `app/(mechanic)/mechanic/(shell)/earnings/page.tsx` (`Date.now` in render) is untouched.
+
 ### 📌 2026-11-30: The mechanic is the seller: Stripe direct charges, hold on acceptance (Task 88). Built and pushed; migration 0094 applied 2026-11-30. Not yet run end to end.
 
 Read `docs/tasks/88-mechanic-is-the-seller.md`. For HMRC, Book My Tech is the platform and the mechanic is the merchant.

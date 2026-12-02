@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { CheckCircle2, ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { geocodePostcode, haversineMiles, type LatLng } from "@/lib/geo/postcodes";
-import { mechanicSharePence } from "@/lib/earnings";
+import { bookingPayoutPence } from "@/lib/earnings";
 import { formatBookingWhen } from "@/lib/slots";
 import { repairLinesFor, type BookingRepairRow } from "@/lib/bookings/repair-lines";
 import { OfferScreen } from "./_components/offer-screen";
@@ -46,7 +46,7 @@ export default async function OfferPage({ params }: PageProps) {
     .select(
       `id, response, mechanic_id, offered_at,
        booking:bookings(id, vehicle_reg, vehicle_make, vehicle_model, area, postcode,
-         scheduled_at, slot_window, candidate_days, total_pence, commission_rate, special_instructions,
+         scheduled_at, slot_window, candidate_days, total_pence, commission_rate, mechanic_payout_pence, mechanic_take_home_pence, stripe_fee_pence, discount_pence, credit_applied_pence, special_instructions,
          repair_description)`,
     )
     .eq("id", id)
@@ -97,6 +97,11 @@ export default async function OfferPage({ params }: PageProps) {
         candidate_days: string[] | null;
         total_pence: number | null;
         commission_rate: number | null;
+        mechanic_payout_pence: number | null;
+        mechanic_take_home_pence: number | null;
+        stripe_fee_pence: number | null;
+        discount_pence: number | null;
+        credit_applied_pence: number | null;
         special_instructions: string | null;
         repair_description: string | null;
       }
@@ -161,7 +166,7 @@ export default async function OfferPage({ params }: PageProps) {
         where={booking.area ?? booking.postcode ?? "Location not set"}
         distanceLabel={distanceLabel}
         notes={booking.special_instructions}
-        earningsPence={mechanicSharePence(booking.total_pence ?? 0, booking.commission_rate ?? 0.15)}
+        earningsPence={bookingPayoutPence(booking)}
       />
     </Shell>
   );

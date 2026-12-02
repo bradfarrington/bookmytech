@@ -11,6 +11,7 @@ import { getOnSiteDiagnosticFeePence } from "@/lib/pricing/calculate";
 import { loadQuotesForBooking, quoteMoney } from "@/lib/quotes/load";
 import { splitCommission } from "@/lib/quotes/pricing";
 import { chargeIdOf, directSplit, payoutToMechanic, settleDirectPayout } from "@/lib/payments/payout";
+import { estimateCardFeePence } from "@/lib/earnings";
 import { formatJobNumber } from "@/lib/utils";
 import type { BookingRepairRow } from "@/lib/bookings/repair-lines";
 import { loadRevision, loadRevisionsForBooking, revisionMoney, type RevisionView } from "./load";
@@ -553,7 +554,7 @@ export async function endJobOnSite(
     payoutPence = gross;
     if (account) {
       const settled = split ?? (await directSplit(admin, mechanicId, charged, gross));
-      await settleDirectPayout({
+      const { cardFeePence } = await settleDirectPayout({
         admin,
         stripe,
         bookingId: booking.id,
@@ -563,10 +564,12 @@ export async function endJobOnSite(
         mechanicNetPence: settled.mechanicNetPence,
         recoveredPence: settled.recoveredPence,
         topUpPence: settled.topUpPence,
+        chargeIds: chargeId ? [chargeId] : [],
         description: `Job ${formatJobNumber(booking.job_number)} ${feeLabel.toLowerCase()}`,
         actorId: mechanicId,
         actorRole: "mechanic",
       });
+      payoutPence = Math.max(0, gross - (cardFeePence ?? estimateCardFeePence(charged)));
     } else await payoutToMechanic({
       admin,
       stripe,

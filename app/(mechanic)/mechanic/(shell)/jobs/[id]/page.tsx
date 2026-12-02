@@ -56,7 +56,7 @@ export default async function MechanicJobDetailPage({ params }: PageProps) {
        cancellation_reason, reschedule_status, reschedule_proposed_at,
        reschedule_proposed_by, reschedule_proposed_window, reschedule_note,
        repair_node_id, repair_description, vehicle_raw_duration_hours, service_duration_hours, mileage, hourly_rate_pence,
-       credit_applied_pence, discount_pence, payment_hold_status`,
+       credit_applied_pence, discount_pence, stripe_fee_pence, payment_hold_status`,
     )
     .eq("id", id)
     .maybeSingle();
@@ -308,7 +308,12 @@ export default async function MechanicJobDetailPage({ params }: PageProps) {
     phoneRevealed: REVEAL_PHONE_STATUSES.includes(booking.status),
     specialInstructions: booking.special_instructions,
     address,
-    totalPence: booking.total_pence ?? 0,
+    totalPence: money.totalPence,
+    discountPence: money.discountPence,
+    creditPence: money.creditPence,
+    platformFeePence: money.platformFeePence,
+    cardFeePence: money.cardFeePence,
+    cardFeeEstimated: money.cardFeeEstimated,
     commissionRate: money.commissionRate,
     parts: jobParts,
     partsPence,
