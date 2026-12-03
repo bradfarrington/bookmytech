@@ -139,26 +139,12 @@ export function mechanicSharePence(
 }
 
 /**
- * Stripe's card fee, estimated for a standard UK card: 1.5% + 20p. The
- * payment is a direct charge on the mechanic's own account (Task 88), so this
- * comes off their side. The real figure replaces it once the card is charged
- * (`bookings.stripe_fee_pence`). Migration 0095's `mechanic_take_home_pence`
- * makes the same estimate in SQL; change both together.
- */
-export const CARD_FEE_RATE = 0.015;
-export const CARD_FEE_FIXED_PENCE = 20;
-
-export function estimateCardFeePence(chargePence: number): number {
-  const charge = Math.max(0, Math.round(chargePence || 0));
-  return charge > 0 ? Math.round(charge * CARD_FEE_RATE) + CARD_FEE_FIXED_PENCE : 0;
-}
-
-/**
- * What reaches the mechanic for a booking: `mechanic_take_home_pence` (0095),
- * which is their share less Stripe's card fee (the real one once charged, an
- * estimate before). Without that column, it's worked out the same way from
- * the stored share, or for a row predating that, from the total less discount
- * and credit. Every screen that shows a job's pay reads it through here, never
+ * What reaches the mechanic for a booking: `mechanic_take_home_pence` (0095,
+ * 0096), which is their share less Stripe's real card fee once the card is
+ * charged, and the share before the card fee until then. There is no
+ * estimate (Brad, 2026-12-03): Gareth didn't like an estimate that then
+ * changed. Without that column, it's worked out the same way from the stored
+ * share, or for a row predating that, from the total less discount and credit. Every screen that shows a job's pay reads it through here, never
  * `mechanicSharePence` on the full total.
  */
 export function bookingPayoutPence(b: {
@@ -179,6 +165,6 @@ export function bookingPayoutPence(b: {
     b.mechanic_payout_pence ??
     reduceSplit({ platformFeePence: e.platformFeePence, mechanicPayoutPence: e.mechanicPence }, total, reductions, rate)
       .mechanicPayoutPence;
-  const cardFee = b.stripe_fee_pence ?? estimateCardFeePence(total - reductions);
+  const cardFee = b.stripe_fee_pence ?? 0;
   return Math.max(0, share - cardFee);
 }

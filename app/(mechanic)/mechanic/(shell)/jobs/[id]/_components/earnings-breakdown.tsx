@@ -7,8 +7,10 @@ import { formatPrice } from "@/lib/utils";
 // Only the parts money moves:
 //   - self-sourced parts stay in the payout (the mechanic fronts & keeps them)
 //   - BMT-sourced parts come OFF the payout (BMT supplies & keeps that money)
-// Stripe's card fee comes off the mechanic's side too (Task 88 direct charges):
-// an estimate until the card is charged, then the real figure.
+// Stripe's card fee comes off the mechanic's side too (Task 88 direct charges).
+// There's no estimate (Brad, 2026-12-03: Gareth didn't like an estimate that
+// then changed): until the card is charged the row says the fee comes off
+// when the customer pays and "You receive" is before it; then the real fee.
 // So: You receive = customer pays − fee − (BMT-sourced parts) − card fee.
 
 export function EarningsBreakdown({
@@ -17,7 +19,7 @@ export function EarningsBreakdown({
   creditPence = 0,
   platformFeePence,
   cardFeePence = 0,
-  cardFeeEstimated = true,
+  cardFeePending = true,
   commissionRate,
   partsPence = 0,
   bmtPartsPence = 0,
@@ -29,9 +31,10 @@ export function EarningsBreakdown({
   creditPence?: number;
   /** BMT's fee, as stored on the booking (on what the customer pays). */
   platformFeePence: number;
-  /** Stripe's card fee: the real one once charged, an estimate before. */
+  /** Stripe's real card fee once charged; 0 before. */
   cardFeePence?: number;
-  cardFeeEstimated?: boolean;
+  /** True until the card is charged (the fee isn't known yet). */
+  cardFeePending?: boolean;
   commissionRate: number;
   /** Total parts on the booking (BMT price). */
   partsPence?: number;
@@ -72,17 +75,26 @@ export function EarningsBreakdown({
           hint="BMT supplies these; their cost comes off your payout"
         />
       )}
-      {cardFeePence > 0 && (
+      {cardFeePending && customerPence > 0 ? (
         <BreakdownRow
-          label={cardFeeEstimated ? "Stripe card fee (estimate)" : "Stripe card fee"}
-          value={`– ${formatPrice(cardFeePence)}`}
+          label="Stripe card fee"
+          value="When paid"
           muted
-          hint={cardFeeEstimated ? "The exact fee shows once the customer's card is charged" : undefined}
+          hint="Comes off when the customer's card is charged, and shows here then"
         />
+      ) : (
+        cardFeePence > 0 && (
+          <BreakdownRow label="Stripe card fee" value={`– ${formatPrice(cardFeePence)}`} muted />
+        )
       )}
       <div className="my-1 border-t border-border" />
       <div className="flex items-baseline justify-between gap-3">
-        <span className="text-sm font-bold text-text-primary">You receive</span>
+        <span className="text-sm font-bold text-text-primary">
+          You receive
+          {cardFeePending && customerPence > 0 && (
+            <span className="ml-1 block text-[11px] font-normal text-text-muted">Before the card fee</span>
+          )}
+        </span>
         <span className="text-2xl font-extrabold tracking-tight text-success">
           {formatPrice(youReceive)}
         </span>

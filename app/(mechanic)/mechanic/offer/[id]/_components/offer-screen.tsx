@@ -114,7 +114,7 @@ export function OfferScreen(props: OfferScreenProps) {
         <div className="rounded-2xl bg-gradient-to-br from-brand-blue to-blue-700 p-6 text-white shadow-sm">
           <p className="text-xs font-semibold uppercase tracking-[0.1em] text-blue-100">You earn</p>
           <p className="mt-1 text-5xl font-extrabold tracking-tight">{formatPrice(earningsPence)}</p>
-          <p className="mt-1 text-sm text-blue-100">Paid out 24h after you complete the job.</p>
+          <p className="mt-1 text-sm text-blue-100">Before Stripe&rsquo;s card fee, which comes off when the customer pays. Stripe pays it into your bank, usually 7 days after the job.</p>
         </div>
 
         {/* Info tiles */}

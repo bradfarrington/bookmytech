@@ -26,10 +26,10 @@ describe("jobMoney", () => {
       platformFeePence: 2700,
       commissionRate: 0.15,
       sharePence: 7200,
-      // 1.5% + 20p of £180, estimated until the card is charged.
-      cardFeePence: 290,
+      // Not charged yet: no card fee (no estimate since 2026-12-03).
+      cardFeePence: 0,
       cardFeeEstimated: true,
-      payoutPence: 6910,
+      payoutPence: 7200,
     });
   });
 
@@ -65,11 +65,11 @@ describe("jobMoney", () => {
     expect(money.payoutPence).toBe(23083);
   });
 
-  it("estimates the card fee before it's charged", () => {
+  it("takes no estimated card fee off before the card is charged", () => {
     const money = jobMoney({ total_pence: 31362, commission_rate: 0.15, platform_fee_pence: 4234, discount_pence: 3136 }, []);
-    expect(money.cardFeePence).toBe(443); // 1.5% of £282.26 + 20p
+    expect(money.cardFeePence).toBe(0);
     expect(money.cardFeeEstimated).toBe(true);
-    expect(money.payoutPence).toBe(23549);
+    expect(money.payoutPence).toBe(23992);
   });
 
   it("falls back to 15% and works the fee out when the booking has no snapshot", () => {
@@ -77,7 +77,7 @@ describe("jobMoney", () => {
     expect(money.commissionRate).toBe(0.15);
     expect(money.platformFeePence).toBe(1500);
     expect(money.sharePence).toBe(8500);
-    expect(money.payoutPence).toBe(8330); // less the estimated card fee, £1.70
+    expect(money.payoutPence).toBe(8500); // not charged yet, so no card fee
   });
 });
 

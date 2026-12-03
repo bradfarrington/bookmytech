@@ -14,7 +14,7 @@ import { recomputeMechanicAggregates } from "@/lib/mechanics/aggregates";
 import { payoutToMechanic, settleDirectPayout } from "@/lib/payments/payout";
 import { allocateFees, captureHold } from "@/lib/payments/mechanic-hold";
 import { mechanicBalancePence } from "@/lib/mechanics/balance";
-import { estimateCardFeePence, nettedPayout } from "@/lib/earnings";
+import { nettedPayout } from "@/lib/earnings";
 import { loadQuotesForBooking, quoteMoney } from "@/lib/quotes/load";
 import { loadRevisionsForBooking, revisionMoney } from "@/lib/revisions/load";
 import { sendPushToCustomer } from "@/lib/push/send";
@@ -521,8 +521,8 @@ export async function completeAndChargeFor(mechanicId: string, bookingId: string
   // payout draws from the platform balance (which funded the credit).
   const shouldPay = payoutPence > 0 && (captured || booking.payment_mode === "free");
   // What reaches the mechanic. On their own account (direct charge) Stripe's
-  // card fee comes off it: the real one when it could be read, else the
-  // estimate the screens showed. On the old platform model BMT paid it.
+  // card fee comes off it: the real one when it could be read (if Stripe
+  // couldn't give it, nothing is taken off, as on the screens). On the old platform model BMT paid it.
   let takeHomePence = payoutPence;
   if (direct && booking.mechanic_id && directAccount) {
     // Task 88: already paid — the money landed in the mechanic's own account
@@ -543,7 +543,7 @@ export async function completeAndChargeFor(mechanicId: string, bookingId: string
       actorId: mechanicId,
       actorRole: "mechanic",
     });
-    takeHomePence = Math.max(0, payoutPence - (cardFeePence ?? estimateCardFeePence(chargePence)));
+    takeHomePence = Math.max(0, payoutPence - (cardFeePence ?? 0));
   } else if (shouldPay && booking.mechanic_id) {
     await payoutToMechanic({
       admin,

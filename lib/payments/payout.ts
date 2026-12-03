@@ -167,7 +167,8 @@ export async function settleDirectPayout(args: DirectPayoutArgs): Promise<{ card
   // real figure and keep it on the booking, so every screen's take-home
   // (bookings.mechanic_take_home_pence, 0095) matches what reaches their bank.
   // Unreadable (Stripe down, balance not settled yet) → left null and the
-  // screens keep the estimate; scripts/backfill-stripe-fees.mjs fills it later.
+  // screens show pay before the card fee; scripts/backfill-stripe-fees.mjs
+  // fills it later.
   const cardFeePence = stripe ? await stripeCardFeesPence(stripe, account, chargeIds) : null;
   const fee = cardFeePence ?? 0;
   if (cardFeePence != null) {

@@ -1,7 +1,8 @@
 // Fill bookings.stripe_fee_pence (migration 0095) from Stripe for jobs already
 // charged on a mechanic's own account whose fee wasn't recorded: jobs charged
 // before 0095, or where Stripe couldn't give the fee at the time. Once it's
-// filled, mechanic_take_home_pence uses the real fee instead of the estimate.
+// filled, mechanic_take_home_pence takes the real fee off (before, it's the
+// share before the card fee: there's no estimate since 0096).
 // Only bookings.stripe_fee_pence is written; the mechanic's ledger is not touched.
 // Reads Stripe only. Service-role; bypasses RLS.
 //   node scripts/backfill-stripe-fees.mjs          → dry run (report only)

@@ -87,7 +87,7 @@ export async function mechanicJobsOn(admin: Admin, mechanicId: string, dayKey: s
   return (data ?? []) as DayBooking[];
 }
 
-/** What reaches the mechanic, after Stripe's card fee (see `bookingPayoutPence`). */
+/** What reaches the mechanic: after Stripe's real card fee once charged, before it until then (see `bookingPayoutPence`). */
 export function payoutOf(b: Parameters<typeof bookingPayoutPence>[0]): number {
   return bookingPayoutPence(b);
 }

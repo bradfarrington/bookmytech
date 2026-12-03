@@ -11,7 +11,6 @@ import { getOnSiteDiagnosticFeePence } from "@/lib/pricing/calculate";
 import { loadQuotesForBooking, quoteMoney } from "@/lib/quotes/load";
 import { splitCommission } from "@/lib/quotes/pricing";
 import { chargeIdOf, directSplit, payoutToMechanic, settleDirectPayout } from "@/lib/payments/payout";
-import { estimateCardFeePence } from "@/lib/earnings";
 import { formatJobNumber } from "@/lib/utils";
 import type { BookingRepairRow } from "@/lib/bookings/repair-lines";
 import { loadRevision, loadRevisionsForBooking, revisionMoney, type RevisionView } from "./load";
@@ -569,7 +568,7 @@ export async function endJobOnSite(
         actorId: mechanicId,
         actorRole: "mechanic",
       });
-      payoutPence = Math.max(0, gross - (cardFeePence ?? estimateCardFeePence(charged)));
+      payoutPence = Math.max(0, gross - (cardFeePence ?? 0));
     } else await payoutToMechanic({
       admin,
       stripe,

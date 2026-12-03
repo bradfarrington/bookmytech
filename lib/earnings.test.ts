@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { calcEarnings, nettedPayout, allocateTransfers, reduceSplit, bookingPayoutPence, estimateCardFeePence } from "./earnings";
+import { calcEarnings, nettedPayout, allocateTransfers, reduceSplit, bookingPayoutPence } from "./earnings";
 
 describe("calcEarnings", () => {
   it("takes commission on the whole total, mechanic keeps the rest", () => {
@@ -98,14 +98,6 @@ describe("reduceSplit (commission on what the customer pays, 2026-12-02)", () =>
   });
 });
 
-describe("estimateCardFeePence", () => {
-  it("is 1.5% + 20p on a standard UK card, and nothing on nothing", () => {
-    expect(estimateCardFeePence(24000)).toBe(380); // Task 88 Stage 0: £3.80 on £240
-    expect(estimateCardFeePence(28226)).toBe(443);
-    expect(estimateCardFeePence(0)).toBe(0);
-  });
-});
-
 describe("bookingPayoutPence", () => {
   it("prefers the database's take-home", () => {
     expect(
@@ -119,9 +111,9 @@ describe("bookingPayoutPence", () => {
     ).toBe(23083);
   });
 
-  it("estimates the card fee, on the charge, for a row with neither", () => {
+  it("takes no estimated card fee off a row not yet charged", () => {
     expect(
       bookingPayoutPence({ mechanic_payout_pence: null, total_pence: 31362, commission_rate: 0.15, discount_pence: 3136 }),
-    ).toBe(23992 - 443);
+    ).toBe(23992);
   });
 });

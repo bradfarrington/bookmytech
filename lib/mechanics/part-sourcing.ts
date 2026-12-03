@@ -123,7 +123,8 @@ async function recomputePayout(admin: Admin, bookingId: string): Promise<number>
 
   const money = jobMoney(booking, parts ?? []);
   // The stored share is before Stripe's card fee: it's what the payment split
-  // is worked from. The screens get the take-home after the fee.
+  // is worked from. The screens get the take-home: after the real fee once
+  // charged, before any fee until then.
   await admin.from("bookings").update({ mechanic_payout_pence: money.sharePence }).eq("id", bookingId);
   return money.payoutPence;
 }

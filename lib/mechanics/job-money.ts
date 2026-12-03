@@ -1,5 +1,3 @@
-import { estimateCardFeePence } from "@/lib/earnings";
-
 // The money on a mechanic's job screen — one sum for the website's job page
 // (app/(mechanic)/mechanic/(shell)/jobs/[id]/page.tsx) and the mechanic app
 // (GET /api/mobile/v1/mechanic/bookings/[id]/job, Task 67), so neither has a
@@ -49,13 +47,21 @@ export interface JobMoney {
   commissionRate: number;
   /** ADDITIVE (2026-12-02): the mechanic's share before Stripe's card fee: what the customer pays, less the fee and BMT-sourced parts. */
   sharePence: number;
-  /** ADDITIVE (2026-12-02): Stripe's card fee, which comes off the mechanic's side (Task 88 direct charges). */
+  /**
+   * ADDITIVE (2026-12-02): Stripe's real card fee, which comes off the
+   * mechanic's side (Task 88 direct charges). 0 until the card is charged:
+   * since 2026-12-03 there is no estimate (it was 1.5% + 20p before).
+   */
   cardFeePence: number;
-  /** ADDITIVE (2026-12-02): true until the card is charged and the real fee is known. */
+  /**
+   * ADDITIVE (2026-12-02): true until the card is charged and the real fee is
+   * known. The name is kept for the shipped app; since 2026-12-03 it means
+   * "not charged yet", and `cardFeePence` is 0 while it is true.
+   */
   cardFeeEstimated: boolean;
   /**
-   * What reaches the mechanic's bank: `sharePence` less `cardFeePence`.
-   * Since 2026-12-02 this is after Stripe's card fee (it was before).
+   * What reaches the mechanic's bank: `sharePence` less Stripe's real card fee
+   * once the card is charged; until then, `sharePence` (before the card fee).
    */
   payoutPence: number;
 }
@@ -76,7 +82,7 @@ export function jobMoney(booking: JobMoneyBooking, parts: readonly JobMoneyPart[
   const platformFeePence = booking.platform_fee_pence ?? Math.round(chargePence * commissionRate);
   const sharePence = Math.max(0, chargePence - platformFeePence - bmtPartsPence);
   const realCardFee = booking.stripe_fee_pence ?? null;
-  const cardFeePence = realCardFee ?? estimateCardFeePence(chargePence);
+  const cardFeePence = realCardFee ?? 0;
   return {
     customerPaysPence: chargePence,
     chargePence,
