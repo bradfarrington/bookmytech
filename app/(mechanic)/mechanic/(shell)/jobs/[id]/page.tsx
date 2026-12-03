@@ -313,10 +313,6 @@ export default async function MechanicJobDetailPage({ params }: PageProps) {
     creditPence: money.creditPence,
     platformFeePence: money.platformFeePence,
     cardFeePence: money.cardFeePence,
-    // Not charged yet, so the card fee is still to come off. A finished job
-    // whose fee Stripe couldn't give (or one BMT charged before Task 88)
-    // just shows no fee row.
-    cardFeePending: money.cardFeeEstimated && !["completed", "cancelled"].includes(booking.status),
     commissionRate: money.commissionRate,
     parts: jobParts,
     partsPence,

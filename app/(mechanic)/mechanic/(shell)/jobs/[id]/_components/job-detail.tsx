@@ -93,7 +93,6 @@ export interface JobDetailProps {
   creditPence: number;
   platformFeePence: number;
   cardFeePence: number;
-  cardFeePending: boolean;
   commissionRate: number;
   // Parts
   parts: JobPart[];
@@ -504,7 +503,6 @@ export function JobDetail(props: JobDetailProps) {
               creditPence={props.creditPence}
               platformFeePence={props.platformFeePence}
               cardFeePence={props.cardFeePence}
-              cardFeePending={props.cardFeePending}
               commissionRate={props.commissionRate}
               partsPence={props.partsPence}
               bmtPartsPence={props.bmtPartsPence}

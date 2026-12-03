@@ -8,9 +8,9 @@ import { formatPrice } from "@/lib/utils";
 //   - self-sourced parts stay in the payout (the mechanic fronts & keeps them)
 //   - BMT-sourced parts come OFF the payout (BMT supplies & keeps that money)
 // Stripe's card fee comes off the mechanic's side too (Task 88 direct charges).
-// There's no estimate (Brad, 2026-12-03: Gareth didn't like an estimate that
-// then changed): until the card is charged the row says the fee comes off
-// when the customer pays and "You receive" is before it; then the real fee.
+// There's no estimate, and nothing about the fee is shown until the card is
+// charged (Brad, 2026-12-03: Gareth didn't like an estimate that then
+// changed); then the real fee shows as its own line.
 // So: You receive = customer pays − fee − (BMT-sourced parts) − card fee.
 
 export function EarningsBreakdown({
@@ -19,7 +19,6 @@ export function EarningsBreakdown({
   creditPence = 0,
   platformFeePence,
   cardFeePence = 0,
-  cardFeePending = true,
   commissionRate,
   partsPence = 0,
   bmtPartsPence = 0,
@@ -31,10 +30,8 @@ export function EarningsBreakdown({
   creditPence?: number;
   /** BMT's fee, as stored on the booking (on what the customer pays). */
   platformFeePence: number;
-  /** Stripe's real card fee once charged; 0 before. */
+  /** Stripe's real card fee once charged; 0 before (and the line is hidden). */
   cardFeePence?: number;
-  /** True until the card is charged (the fee isn't known yet). */
-  cardFeePending?: boolean;
   commissionRate: number;
   /** Total parts on the booking (BMT price). */
   partsPence?: number;
@@ -75,26 +72,12 @@ export function EarningsBreakdown({
           hint="BMT supplies these; their cost comes off your payout"
         />
       )}
-      {cardFeePending && customerPence > 0 ? (
-        <BreakdownRow
-          label="Stripe card fee"
-          value="When paid"
-          muted
-          hint="Comes off when the customer's card is charged, and shows here then"
-        />
-      ) : (
-        cardFeePence > 0 && (
-          <BreakdownRow label="Stripe card fee" value={`– ${formatPrice(cardFeePence)}`} muted />
-        )
+      {cardFeePence > 0 && (
+        <BreakdownRow label="Stripe card fee" value={`– ${formatPrice(cardFeePence)}`} muted />
       )}
       <div className="my-1 border-t border-border" />
       <div className="flex items-baseline justify-between gap-3">
-        <span className="text-sm font-bold text-text-primary">
-          You receive
-          {cardFeePending && customerPence > 0 && (
-            <span className="ml-1 block text-[11px] font-normal text-text-muted">Before the card fee</span>
-          )}
-        </span>
+        <span className="text-sm font-bold text-text-primary">You receive</span>
         <span className="text-2xl font-extrabold tracking-tight text-success">
           {formatPrice(youReceive)}
         </span>
