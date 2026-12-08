@@ -22,6 +22,7 @@ import {
   Settings2,
   Receipt,
   Scale,
+  ShieldCheck,
   Flag,
   Wrench,
   type LucideIcon,
@@ -132,6 +133,8 @@ export interface JobDetailProps {
   chargePence: number;
   // Dispute (Task 12): id of an existing dispute on this job, if any.
   disputeId: string | null;
+  /** The customer's warranty claim on this job, if any (Task 89). */
+  warrantyClaimId?: string | null;
   // Technical data (Task 16): HaynesPro SSO configured → show the deep links.
   technicalDataEnabled: boolean;
 }
@@ -176,6 +179,7 @@ export function JobDetail(props: JobDetailProps) {
     events,
     photos,
     disputeId,
+    warrantyClaimId = null,
     technicalDataEnabled,
   } = props;
 
@@ -324,6 +328,13 @@ export function JobDetail(props: JobDetailProps) {
               <Link href={`/mechanic/jobs/${bookingId}/messages`}>
                 <Button variant="secondary" size="sm" iconLeft={MessageSquare} fullWidth>
                   Message customer
+                </Button>
+              </Link>
+            )}
+            {warrantyClaimId && (
+              <Link href={`/mechanic/disputes/${warrantyClaimId}`}>
+                <Button variant="secondary" size="sm" iconLeft={ShieldCheck} fullWidth>
+                  View warranty claim
                 </Button>
               </Link>
             )}

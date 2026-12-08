@@ -1,12 +1,15 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
+  DISPUTE_KIND_LABELS,
   DISPUTE_STATUS_LABELS,
   ESCALATION_HOURS,
   MECHANIC_REASONS,
   REASON_LABELS,
   RESOLUTION_LABELS,
+  disputeKindOf,
   mechanicPayoutLine,
+  type DisputeKind,
   type DisputeStatus,
   type ResolutionKind,
 } from "@/lib/disputes/constants";
@@ -26,6 +29,13 @@ import { formatJobNumber, shortPersonName } from "@/lib/utils";
 
 export interface MechanicDisputeView {
   id: string;
+  /** Task 89 (added): "dispute", or "warranty" for the customer's warranty claim. */
+  kind: DisputeKind;
+  /** "Dispute" / "Warranty claim". */
+  kindLabel: string;
+  /** Warranty claims: the car's mileage when claimed, and the day ("YYYY-MM-DD") the fault was noticed. */
+  mileage: number | null;
+  faultNoticedOn: string | null;
   bookingId: string;
   jobNumber: string;
   service: string;
@@ -64,9 +74,9 @@ export async function mechanicDisputeViewFor(
   const { data: d } = await admin
     .from("disputes")
     .select(
-      `id, booking_id, opened_by, opened_by_role, reason_category, description, photos,
-       refund_requested_pence, status, created_at, responded_at, resolution, resolution_note,
-       resolution_refund_pence`,
+      `id, booking_id, kind, mileage, fault_noticed_on, opened_by, opened_by_role, reason_category,
+       description, photos, refund_requested_pence, status, created_at, responded_at, resolution,
+       resolution_note, resolution_refund_pence`,
     )
     .eq("id", disputeId)
     .maybeSingle();
@@ -83,10 +93,15 @@ export async function mechanicDisputeViewFor(
   const open = status !== "resolved" && status !== "withdrawn";
   const isOpener = d.opened_by === mechanicId;
   const resolution = (d.resolution as ResolutionKind | null) ?? null;
+  const kind = disputeKindOf(d.kind);
 
   return {
     ok: true,
     id: d.id,
+    kind,
+    kindLabel: DISPUTE_KIND_LABELS[kind],
+    mileage: d.mileage ?? null,
+    faultNoticedOn: d.fault_noticed_on ?? null,
     bookingId: d.booking_id,
     jobNumber: formatJobNumber(b.job_number),
     service: b.repair_description ?? "Vehicle repair",

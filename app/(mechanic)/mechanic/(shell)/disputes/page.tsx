@@ -116,6 +116,7 @@ function Section({
                     {d.vehicleReg ? ` · ${d.vehicleReg}` : ""}
                   </p>
                   <p className="mt-0.5 text-xs text-text-muted">
+                    {d.kind === "warranty" && "Warranty claim · "}
                     {d.reasonLabel} · raised by {d.openedByRole === "mechanic" ? "you" : "the customer"}{" "}
                     {ago(d.createdAt)}
                     {d.resolution && ` · ${RESOLUTION_LABELS[d.resolution] ?? d.resolution}`}

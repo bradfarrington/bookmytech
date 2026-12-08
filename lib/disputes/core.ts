@@ -7,11 +7,17 @@ import { sendEmail } from "@/lib/email/send";
 import { renderTemplateEmail } from "@/emails/resolve";
 import { siteUrl, formatJobNumber } from "@/lib/utils";
 import {
+  disputeKindOf,
+  inDisputeWindow,
+  inWarrantyWindow,
   isValidReason,
   MIN_DESCRIPTION_CHARS,
   MAX_DISPUTE_PHOTOS,
   REASON_LABELS,
+  WARRANTY_MILES,
+  type DisputeKind,
 } from "@/lib/disputes/constants";
+import { londonDateKey } from "@/lib/slots";
 import { pushMechanicUpdate } from "@/lib/push/mechanic-updates";
 import type { MechanicRefusalCode } from "@/lib/mechanics/refusal";
 
@@ -63,7 +69,6 @@ export type DisputeMessageResult = { ok: true; id?: string } | DisputeRefusal;
 
 type Admin = ReturnType<typeof createAdminClient>;
 
-const CUSTOMER_DISPUTE_WINDOW_MS = 48 * 60 * 60 * 1000;
 const ADMIN_EMAIL = process.env.ADMIN_NOTIFY_EMAIL || "support@bookmytech.co.uk";
 
 export interface DisputeBooking {
@@ -77,10 +82,12 @@ export interface DisputeBooking {
   completed_at: string | null;
   total_pence: number | null;
   repair_description: string | null;
+  /** The reading the mechanic recorded on the job (0059), for the 12,000 miles. */
+  mileage: number | null;
 }
 
 export const DISPUTE_BOOKING_SELECT =
-  "id, job_number, status, customer_id, customer_email, customer_name, mechanic_id, completed_at, total_pence, repair_description";
+  "id, job_number, status, customer_id, customer_email, customer_name, mechanic_id, completed_at, total_pence, repair_description, mileage";
 
 export function serviceName(b: DisputeBooking): string {
   return b.repair_description ?? "Vehicle repair";
@@ -183,11 +190,46 @@ export function ownEvidencePhotos(
 // ---------------------------------------------------------------------------
 
 export interface OpenDisputeInput {
+  /** Absent means "dispute", which is what every caller sent before Task 89. */
+  kind?: DisputeKind;
   reasonCategory: string;
   description: string;
   photos?: string[];
-  /** Customer only. null/undefined = "just flagging, no refund sought". */
+  /** Customer disputes only. null/undefined = "just flagging, no refund sought". Ignored on a warranty claim. */
   refundRequestedPence?: number | null;
+  /** Warranty claims: the car's mileage now. Required. */
+  mileage?: number | null;
+  /** Warranty claims: "YYYY-MM-DD", the day the fault was noticed (UK date). Required. */
+  faultNoticedOn?: string | null;
+}
+
+/** The mileage and date a warranty claim needs, checked; or the sentence that says what's wrong. */
+function checkWarrantyFacts(
+  booking: DisputeBooking,
+  input: OpenDisputeInput,
+  now: Date,
+): { ok: true; mileage: number; faultNoticedOn: string } | DisputeRefusal {
+  const mileage = input.mileage;
+  if (typeof mileage !== "number" || !Number.isInteger(mileage) || mileage < 0 || mileage > 1_500_000)
+    return { ok: false, code: "invalid", error: "Enter your car's current mileage, in whole miles." };
+  if (booking.mileage != null && mileage < booking.mileage)
+    return {
+      ok: false,
+      code: "invalid",
+      error: `That's lower than the ${booking.mileage.toLocaleString("en-GB")} miles recorded when the work was done. Check the mileage and try again.`,
+    };
+
+  const day = input.faultNoticedOn?.trim() ?? "";
+  // Round-tripped, so "2027-02-31" is refused here rather than by Postgres.
+  const parsed = new Date(`${day}T12:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== day)
+    return { ok: false, code: "invalid", error: "Enter the date you noticed the problem." };
+  if (day > londonDateKey(now))
+    return { ok: false, code: "invalid", error: "The date you noticed the problem can't be in the future." };
+  if (booking.completed_at && day < londonDateKey(new Date(booking.completed_at)))
+    return { ok: false, code: "invalid", error: "That date is before the work was done. The warranty covers problems after the repair." };
+
+  return { ok: true, mileage, faultNoticedOn: day };
 }
 
 /**
@@ -198,6 +240,13 @@ export interface OpenDisputeInput {
  * That is also what decides which reason vocabulary applies and which
  * eligibility window — a customer has 48 hours from completion, a mechanic can
  * raise one on an active job.
+ *
+ * `kind: "warranty"` (Task 89) is the customer's claim under the 12-month /
+ * 12,000-mile warranty: customer only, a completed job, within 12 months of
+ * completion, with the car's mileage and the day the fault was noticed. It
+ * leaves the booking `completed` and asks for no refund. The 12,000 miles are
+ * NOT enforced here — the customer's reading is theirs, so a claim over the
+ * limit goes through and the admin sees it flagged.
  */
 export async function openDisputeFor(
   bookingId: string,
@@ -223,34 +272,51 @@ export async function openDisputeFor(
   if (!isCustomer && !isMechanic)
     return { ok: false, code: "forbidden", error: "You're not a party to this booking." };
   const role: "customer" | "mechanic" = isCustomer ? "customer" : "mechanic";
+  const kind = disputeKindOf(input.kind);
+  const now = new Date();
 
-  // Eligibility by role.
-  if (role === "customer") {
+  // Eligibility by kind and role.
+  let warranty: { mileage: number; faultNoticedOn: string } | null = null;
+  if (kind === "warranty") {
+    if (role !== "customer")
+      return { ok: false, code: "forbidden", error: "Only the customer can make a warranty claim." };
+    if (booking.status === "disputed")
+      return { ok: false, error: "This job already has an open dispute. Add the problem to that instead." };
+    if (booking.status !== "completed")
+      return { ok: false, error: "You can make a warranty claim once the job is complete." };
+    if (!inWarrantyWindow(booking.completed_at, now))
+      return { ok: false, error: "The 12-month warranty on this job has ended." };
+    const facts = checkWarrantyFacts(booking, input, now);
+    if (!facts.ok) return facts;
+    warranty = { mileage: facts.mileage, faultNoticedOn: facts.faultNoticedOn };
+  } else if (role === "customer") {
     if (booking.status !== "completed")
       return { ok: false, error: "You can raise a dispute once the job is complete." };
-    const completedMs = booking.completed_at ? new Date(booking.completed_at).getTime() : 0;
-    if (!completedMs || Date.now() - completedMs > CUSTOMER_DISPUTE_WINDOW_MS)
+    if (!inDisputeWindow(booking.completed_at, now))
       return { ok: false, error: "The 48-hour window to raise a dispute has passed." };
   } else if (!["en_route", "in_progress", "completed"].includes(booking.status)) {
     return { ok: false, error: "You can only raise an issue on an active or completed job." };
   }
 
   // Validate the input.
-  if (!isValidReason(role, input.reasonCategory))
-    return { ok: false, code: "invalid", error: "Pick a reason for the dispute." };
+  if (!isValidReason(role, input.reasonCategory, kind))
+    return { ok: false, code: "invalid", error: kind === "warranty" ? "Pick what's gone wrong." : "Pick a reason for the dispute." };
   const description = input.description.trim();
   if (description.length < MIN_DESCRIPTION_CHARS)
     return { ok: false, code: "invalid", error: `Please add at least ${MIN_DESCRIPTION_CHARS} characters describing the issue.` };
   const photos = (input.photos ?? []).slice(0, MAX_DISPUTE_PHOTOS);
   const refundRequested =
-    role === "customer" && input.refundRequestedPence != null && input.refundRequestedPence > 0
+    kind === "dispute" && role === "customer" && input.refundRequestedPence != null && input.refundRequestedPence > 0
       ? Math.min(Math.round(input.refundRequestedPence), booking.total_pence ?? 0)
       : null;
 
-  // Insert the dispute (unique on booking_id → at most one).
+  // Insert it (unique on booking_id + kind → at most one of each, 0097).
+  // `kind` and the warranty facts are only named on a claim, so a plain dispute
+  // is the same insert it always was.
   const { data: dispute, error } = await admin
     .from("disputes")
     .insert({
+      ...(warranty ? { kind, mileage: warranty.mileage, fault_noticed_on: warranty.faultNoticedOn } : {}),
       booking_id: bookingId,
       opened_by: callerId,
       opened_by_role: role,
@@ -264,19 +330,24 @@ export async function openDisputeFor(
     .single();
   if (error || !dispute) {
     if (error?.code === "23505")
-      return { ok: false, error: "There's already an open dispute for this booking." };
+      return {
+        ok: false,
+        error: kind === "warranty" ? "You've already made a warranty claim on this job." : "There's already an open dispute for this booking.",
+      };
     return { ok: false, code: "failed", error: error?.message ?? "Couldn't open the dispute." };
   }
 
-  // Booking → disputed, with an audit event.
-  await admin.from("bookings").update({ status: "disputed" }).eq("id", bookingId);
+  // A dispute moves the booking to `disputed`; a warranty claim, months after
+  // the job, leaves it `completed`. Either way there's an audit event, and its
+  // payload says which (the inbox words them differently).
+  if (kind === "dispute") await admin.from("bookings").update({ status: "disputed" }).eq("id", bookingId);
   await admin.from("booking_events").insert({
     booking_id: bookingId,
     event_type: "dispute_opened",
     actor_id: callerId,
     actor_role: role,
     reason: REASON_LABELS[input.reasonCategory] ?? input.reasonCategory,
-    payload: { dispute_id: dispute.id, status_from: booking.status },
+    payload: { dispute_id: dispute.id, status_from: booking.status, kind },
   });
 
   // The mechanic's completion payout is NOT touched. Money model (owner
@@ -287,7 +358,8 @@ export async function openDisputeFor(
   // because the re-transfer needed platform funds that hadn't settled.
 
   // Notify the admin team + the other party.
-  await notifyDisputeOpened(admin, booking, role, dispute.id);
+  if (warranty) await notifyWarrantyClaimOpened(admin, booking, dispute.id, warranty.mileage);
+  else await notifyDisputeOpened(admin, booking, role, dispute.id);
 
   revalidatePath("/dashboard");
   revalidatePath(`/book/confirmed/${bookingId}`);
@@ -335,6 +407,35 @@ async function notifyDisputeOpened(
   }
 }
 
+/** A warranty claim: the admin team and the mechanic, with the mileage in view. */
+async function notifyWarrantyClaimOpened(admin: Admin, booking: DisputeBooking, disputeId: string, mileage: number) {
+  const svc = serviceName(booking);
+  const ref = formatJobNumber(booking.job_number);
+  const since = booking.mileage != null ? mileage - booking.mileage : null;
+  const mileageLine =
+    since == null
+      ? `Mileage now: ${mileage.toLocaleString("en-GB")}. No mileage was recorded on the job.`
+      : `Mileage now: ${mileage.toLocaleString("en-GB")}, ${since.toLocaleString("en-GB")} miles since the work${since > WARRANTY_MILES ? `, over the ${WARRANTY_MILES.toLocaleString("en-GB")}-mile limit` : ""}.`;
+
+  renderTemplateEmail("warranty_claim_opened_admin", {
+    service: svc,
+    ref,
+    mileage_line: mileageLine,
+    link: `${siteUrl()}/admin/disputes/${disputeId}`,
+  })
+    .then(({ subject, html }) => sendEmail({ to: ADMIN_EMAIL, subject, html }))
+    .catch((e) => console.error("warranty claim admin email failed", e));
+
+  await notifyMechanicOfDispute(
+    admin,
+    booking,
+    disputeId,
+    "warranty_claim_opened_mechanic",
+    { service: svc, ref },
+    `Warranty claim · ${svc} · job ${ref}`,
+  );
+}
+
 /**
  * Tell the MECHANIC something about a dispute: the email they have always had,
  * and (Task 69) the same news to the mechanic app — the email's own subject as
@@ -370,6 +471,7 @@ export async function notifyMechanicOfDispute(
 export interface DisputeRow {
   id: string;
   booking_id: string;
+  kind: DisputeKind;
   opened_by: string | null;
   opened_by_role: "customer" | "mechanic";
   status: string;
@@ -386,7 +488,7 @@ export async function partyForDispute(disputeId: string, caller: BookingCaller) 
   const admin = createAdminClient();
   const { data: dispute } = await admin
     .from("disputes")
-    .select("id, booking_id, opened_by, opened_by_role, status, payout_held")
+    .select("id, booking_id, kind, opened_by, opened_by_role, status, payout_held")
     .eq("id", disputeId)
     .single<DisputeRow>();
   if (!dispute) return { ok: false as const, code: "not_found" as const, error: "That dispute no longer exists." };
@@ -495,7 +597,7 @@ export async function sendDisputeMessageFor(
       event_type: "dispute_responded",
       actor_id: userId,
       actor_role: role,
-      payload: { dispute_id: disputeId },
+      payload: { dispute_id: disputeId, kind: dispute.kind },
     });
     renderTemplateEmail("dispute_responded_admin", {
       role,
@@ -548,7 +650,7 @@ export async function escalateDisputeFor(disputeId: string, caller: BookingCalle
     event_type: "dispute_escalated",
     actor_id: userId,
     actor_role: role,
-    payload: { dispute_id: disputeId, escalated_by: role },
+    payload: { dispute_id: disputeId, escalated_by: role, kind: dispute.kind },
   });
   renderTemplateEmail("dispute_escalated_admin", {
     role,
@@ -610,25 +712,28 @@ export async function withdrawDisputeFor(
   // a job that is still en route or in progress, and marking that `completed`
   // would finish it without the customer ever being charged or the mechanic
   // paid — so put it back where `dispute_opened` recorded it was.
-  const { data: opened } = await admin
-    .from("booking_events")
-    .select("payload")
-    .eq("booking_id", dispute.booking_id)
-    .eq("event_type", "dispute_opened")
-    .eq("payload->>dispute_id", disputeId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  const before = (opened?.payload as { status_from?: unknown } | null)?.status_from;
-  const restoreTo = before === "en_route" || before === "in_progress" ? before : "completed";
-  await admin.from("bookings").update({ status: restoreTo }).eq("id", dispute.booking_id);
+  // A warranty claim never moved the booking, so there's nothing to put back.
+  if (dispute.kind !== "warranty") {
+    const { data: opened } = await admin
+      .from("booking_events")
+      .select("payload")
+      .eq("booking_id", dispute.booking_id)
+      .eq("event_type", "dispute_opened")
+      .eq("payload->>dispute_id", disputeId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const before = (opened?.payload as { status_from?: unknown } | null)?.status_from;
+    const restoreTo = before === "en_route" || before === "in_progress" ? before : "completed";
+    await admin.from("bookings").update({ status: restoreTo }).eq("id", dispute.booking_id);
+  }
   await admin.from("booking_events").insert({
     booking_id: dispute.booking_id,
     event_type: "dispute_resolved",
     actor_id: userId,
     actor_role: role,
     reason: "Withdrawn",
-    payload: { dispute_id: disputeId, resolution: "withdrawn" },
+    payload: { dispute_id: disputeId, resolution: "withdrawn", kind: dispute.kind },
   });
 
   // Notify both parties.

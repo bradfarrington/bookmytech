@@ -6,6 +6,8 @@ import { ownsBooking } from "@/lib/bookings/ownership";
 import {
   DISPUTE_STATUS_LABELS,
   REASON_LABELS,
+  disputeKindOf,
+  type DisputeKind,
   type DisputeStatus,
 } from "@/lib/disputes/constants";
 import { formatJobNumber, formatPrice } from "@/lib/utils";
@@ -22,7 +24,7 @@ import {
   type PillTone,
 } from "@/components/dashboard/ui";
 
-// Every dispute this customer has raised, open and closed.
+// Every dispute and warranty claim (Task 89) this customer has raised, open and closed.
 //
 // The dashboard surfaces OPEN disputes only, because those are the ones waiting
 // on somebody. This is the full history, and the reason it exists at all: until
@@ -59,7 +61,7 @@ export default async function CustomerDisputesPage() {
   const { data: rows } = await admin
     .from("disputes")
     .select(
-      `id, status, reason_category, created_at, resolved_at, refund_requested_pence,
+      `id, kind, status, reason_category, created_at, resolved_at, refund_requested_pence,
        resolution_refund_pence,
        booking:bookings!inner(job_number, repair_description, customer_id, customer_email)`,
     )
@@ -86,6 +88,7 @@ export default async function CustomerDisputesPage() {
 
     mine.push({
       id: d.id,
+      kind: disputeKindOf(d.kind),
       status: d.status as DisputeStatus,
       reasonCategory: d.reason_category,
       createdAt: d.created_at,
@@ -103,14 +106,14 @@ export default async function CustomerDisputesPage() {
       <PageHeader title="Your disputes" backHref="/dashboard" />
       <Stack>
         <p className="text-sm leading-5 text-text-secondary">
-          Cases you&apos;ve raised about a job, and how each one was settled.
+          Disputes and warranty claims you&apos;ve raised about a job, and how each one was settled.
         </p>
 
         {mine.length === 0 ? (
           <EmptyState
             icon={Scale}
             title="No disputes"
-            body="If something isn't right with a job, you can raise a dispute from that booking for 48 hours after it's completed."
+            body="If something isn't right with a job, you can raise a dispute from that booking for 48 hours after it's completed. After that, eligible repairs are covered by our 12-month / 12,000-mile warranty, and you can make a claim from the booking."
             action={
               <ButtonLink href="/dashboard" variant="secondary">
                 Back to your bookings
@@ -130,6 +133,7 @@ export default async function CustomerDisputesPage() {
 
 type DisputeRowView = {
   id: string;
+  kind: DisputeKind;
   status: DisputeStatus;
   reasonCategory: string;
   createdAt: string;
@@ -150,6 +154,7 @@ function DisputeGroup({ heading, rows }: { heading: string; rows: DisputeRowView
             title={<span className="block truncate">{d.repairDescription}</span>}
             caption={
               <>
+                {d.kind === "warranty" && "Warranty claim · "}
                 {REASON_LABELS[d.reasonCategory] ?? d.reasonCategory}
                 {d.jobNumber != null && <> · Job {formatJobNumber(d.jobNumber)}</>}
                 {" · "}

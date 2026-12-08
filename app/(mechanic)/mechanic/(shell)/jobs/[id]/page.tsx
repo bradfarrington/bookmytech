@@ -215,12 +215,11 @@ export default async function MechanicJobDetailPage({ params }: PageProps) {
       : { label: "Building your rating", detail: "New mechanics are matched on proximity + availability" },
   );
 
-  // --- Dispute on this job (if any) — mechanic reads via RLS ---------------
-  const { data: disputeRow } = await supabase
-    .from("disputes")
-    .select("id")
-    .eq("booking_id", id)
-    .maybeSingle();
+  // --- Dispute and warranty claim on this job (one of each at most, 0097) ---
+  // The mechanic reads them via RLS.
+  const { data: disputeRows } = await supabase.from("disputes").select("id, kind").eq("booking_id", id);
+  const disputeRow = (disputeRows ?? []).find((d) => d.kind !== "warranty") ?? null;
+  const warrantyRow = (disputeRows ?? []).find((d) => d.kind === "warranty") ?? null;
 
   const whenLabel = booking.scheduled_at
     ? formatBookingWhen(booking, { relative: true })
@@ -333,6 +332,7 @@ export default async function MechanicJobDetailPage({ params }: PageProps) {
     // captures (total − credit − discount).
     chargePence: money.chargePence,
     disputeId: disputeRow?.id ?? null,
+    warrantyClaimId: warrantyRow?.id ?? null,
     // In-app manuals + technical data (Task 27) need the Data Exchange
     // credentials, not the SSO ones.
     technicalDataEnabled: isHaynesProConfigured(),

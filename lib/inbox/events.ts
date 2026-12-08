@@ -71,6 +71,13 @@ export function describeEvent(event: CustomerEvent): string | null {
     return to ? (bookingStatusMeta(to)?.longLabel ?? null) : null;
   }
 
+  // Task 89: a warranty claim uses the dispute events, marked in the payload.
+  if (payload?.kind === "warranty") {
+    if (event.event_type === "dispute_opened") return "Warranty claim made";
+    if (event.event_type === "dispute_responded") return "Warranty claim updated";
+    if (event.event_type === "dispute_resolved") return "Warranty claim resolved";
+  }
+
   if (event.event_type === "arrival_window_set") {
     const day = dayFrom(payload?.day) ?? dayFrom(payload?.to);
     return day ? `Arrival confirmed for ${formatBookingDay(day.toISOString())}` : EVENT_LABELS.arrival_window_set;

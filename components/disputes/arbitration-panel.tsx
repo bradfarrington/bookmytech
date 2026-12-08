@@ -7,29 +7,26 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { formatPrice, parsePrice } from "@/lib/utils";
 import { resolveDispute } from "@/app/actions/disputes";
-import { RESOLUTION_LABELS, type ResolutionKind } from "@/lib/disputes/constants";
-
-const OPTIONS: { value: ResolutionKind; label: string }[] = [
-  { value: "full_refund", label: RESOLUTION_LABELS.full_refund },
-  { value: "partial_refund", label: RESOLUTION_LABELS.partial_refund },
-  { value: "no_refund", label: RESOLUTION_LABELS.no_refund },
-  { value: "in_mechanic_favour", label: RESOLUTION_LABELS.in_mechanic_favour },
-];
+import { RESOLUTION_LABELS, RESOLUTION_OPTIONS, type DisputeKind, type ResolutionKind } from "@/lib/disputes/constants";
 
 // Admin's binding decision on an escalated (or still-open) dispute. Refunds the
 // card, issues compensation credit, adjusts the mechanic payout and optionally
 // flags the mechanic — all server-side in resolveDispute.
 export function ArbitrationPanel({
   disputeId,
+  kind = "dispute",
   chargedPence,
   suggestion,
 }: {
   disputeId: string;
+  kind?: DisputeKind;
   chargedPence: number;
   suggestion: string | null;
 }) {
   const router = useRouter();
-  const [resolution, setResolution] = useState<ResolutionKind>("partial_refund");
+  const options = RESOLUTION_OPTIONS[kind].map((value) => ({ value, label: RESOLUTION_LABELS[value] }));
+  // A claim starts on "Put right under warranty"; a dispute on a partial refund, as it always has.
+  const [resolution, setResolution] = useState<ResolutionKind>(kind === "warranty" ? "repair_arranged" : "partial_refund");
   const [refundAmount, setRefundAmount] = useState("");
   const [creditAmount, setCreditAmount] = useState("");
   const [note, setNote] = useState("");
@@ -79,7 +76,7 @@ export function ArbitrationPanel({
       <div className="mt-4 flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
           <label className="text-sm font-semibold text-text-primary">Outcome</label>
-          <Select<ResolutionKind> value={resolution} onChange={setResolution} options={OPTIONS} aria-label="Resolution" />
+          <Select<ResolutionKind> value={resolution} onChange={setResolution} options={options} aria-label="Resolution" />
           <span className="text-xs text-text-muted">Customer paid {formatPrice(chargedPence)} for this job.</span>
         </div>
 
@@ -135,7 +132,7 @@ export function ArbitrationPanel({
         {error && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-danger">{error}</p>}
 
         <Button variant="primary" onClick={submit} disabled={pending} iconLeft={pending ? Loader2 : undefined} className="self-start">
-          {pending ? "Resolving…" : "Resolve dispute"}
+          {pending ? "Resolving…" : kind === "warranty" ? "Resolve claim" : "Resolve dispute"}
         </Button>
       </div>
     </div>

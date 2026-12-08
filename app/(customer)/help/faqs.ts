@@ -97,12 +97,12 @@ export const FAQ_GROUPS: FaqGroup[] = [
       {
         question: "What does the 12-month warranty cover?",
         answer:
-          "Eligible repairs are covered for defective parts or workmanship for 12 months or 12,000 miles, whichever comes first, subject to the exclusions in our terms (fair wear and tear, for example). Diagnostics and inspections aren't covered. If something isn't right, contact us and we'll look into it under the warranty.",
+          "Eligible repairs are covered for defective parts or workmanship for 12 months or 12,000 miles, whichever comes first, subject to the exclusions in our terms (fair wear and tear, for example). Diagnostics and inspections aren't covered. If something goes wrong, make a warranty claim from the booking in your account, or contact us, and we'll look into it with your mechanic.",
       },
       {
         question: "What if I'm not happy with the work?",
         answer:
-          "Raise it from your dashboard within the confirmation window. Our support team will review the booking and can hold or reverse payment while we investigate. We aim to resolve disputes fairly and quickly.",
+          "Report a problem from the booking in your account within 48 hours of the job being completed. Your mechanic gets the chance to respond, and if you can't sort it out between you, Book My Tech steps in and decides. After 48 hours, eligible repairs are covered by our 12-month warranty, and you can make a warranty claim from the same booking.",
       },
       {
         question: "Are parts covered?",

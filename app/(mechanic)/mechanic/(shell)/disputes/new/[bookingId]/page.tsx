@@ -33,6 +33,7 @@ export default async function MechanicNewDisputePage({
     .from("disputes")
     .select("id")
     .eq("booking_id", bookingId)
+    .eq("kind", "dispute")
     .maybeSingle();
   if (existing) redirect(`/mechanic/disputes/${existing.id}`);
 

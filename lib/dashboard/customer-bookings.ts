@@ -78,7 +78,10 @@ export interface CustomerBooking {
   pendingRevision: { id: string; afterTotalPence: number; differencePence: number; repairDescription: string } | null;
   /** The rating the customer left, once reviewed. */
   rating: number | null;
+  /** The 48-hour dispute (or a mechanic's issue), if there is one. */
   dispute: { id: string; status: string } | null;
+  /** The customer's warranty claim, if they've made one (Task 89). */
+  warrantyClaim: { id: string; status: string } | null;
   /**
    * False for a guest-era booking matched by email (no customer_id).
    *
@@ -164,7 +167,7 @@ async function hydrate(admin: Admin, rows: Row[]): Promise<CustomerBooking[]> {
       .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
       .order("created_at", { ascending: false }),
     admin.from("reviews").select("booking_id, rating").in("booking_id", ids),
-    admin.from("disputes").select("id, booking_id, status, created_at").in("booking_id", ids).order("created_at", { ascending: false }),
+    admin.from("disputes").select("id, booking_id, kind, status, created_at").in("booking_id", ids).order("created_at", { ascending: false }),
   ]);
 
   // Job lines. An error (before 0055) just means every booking reads as one job.
@@ -231,9 +234,12 @@ async function hydrate(admin: Admin, rows: Row[]): Promise<CustomerBooking[]> {
     ratings.set(review.booking_id, review.rating);
   }
 
+  // One of each kind per booking (0097): the 48-hour dispute, and the warranty claim.
   const disputes = new Map<string, { id: string; status: string }>();
-  for (const d of (disputesRes.data ?? []) as Array<{ id: string; booking_id: string; status: string }>) {
-    if (!disputes.has(d.booking_id)) disputes.set(d.booking_id, { id: d.id, status: d.status });
+  const warrantyClaims = new Map<string, { id: string; status: string }>();
+  for (const d of (disputesRes.data ?? []) as Array<{ id: string; booking_id: string; kind: string | null; status: string }>) {
+    const into = d.kind === "warranty" ? warrantyClaims : disputes;
+    if (!into.has(d.booking_id)) into.set(d.booking_id, { id: d.id, status: d.status });
   }
 
   // The assigned mechanics, one round-trip each for profile and stats.
@@ -322,6 +328,7 @@ async function hydrate(admin: Admin, rows: Row[]): Promise<CustomerBooking[]> {
       pendingRevision: revisions.get(row.id) ?? null,
       rating: ratings.get(row.id) ?? null,
       dispute: disputes.get(row.id) ?? null,
+      warrantyClaim: warrantyClaims.get(row.id) ?? null,
       ownedByAccount: row.customer_id != null,
       whenLabel: formatBookingWhen({
         scheduled_at: str(row.scheduled_at),

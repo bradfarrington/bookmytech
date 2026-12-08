@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { Ban, CalendarClock, ClipboardList, Flag, MessageCircle, Phone, Scale, Search, ShieldAlert, Star } from "lucide-react";
+import { Ban, CalendarClock, ClipboardList, Flag, MessageCircle, Phone, Scale, Search, ShieldAlert, ShieldCheck, Star } from "lucide-react";
 import { CANCELLABLE, RESCHEDULABLE } from "@/lib/bookings/manage-booking";
 import { openCancellationRequest } from "@/lib/bookings/cancellation-request";
 import { bookingStatusMeta, isPastStatus } from "@/lib/bookings/status-meta";
 import { loadCustomerBooking, vehicleName } from "@/lib/dashboard/customer-bookings";
-import { DISPUTE_STATUS_LABELS } from "@/lib/disputes/constants";
+import { DISPUTE_STATUS_LABELS, warrantyEndsAt } from "@/lib/disputes/constants";
 import { CLOSED_STATUSES } from "@/lib/messages/send";
 import { formatBookingSlot } from "@/lib/slots";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -31,6 +31,7 @@ import {
 import { RebookControl } from "../../_components/rebook-control";
 import { AutoRefresh } from "../../_home/auto-refresh";
 import {
+  canClaimWarranty,
   canRebook,
   canReportProblem,
   canReview,
@@ -99,6 +100,13 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   const disputeStatus = booking.dispute
     ? (DISPUTE_STATUS_LABELS as Record<string, string>)[booking.dispute.status]
     : undefined;
+  const claimStatus = booking.warrantyClaim
+    ? (DISPUTE_STATUS_LABELS as Record<string, string>)[booking.warrantyClaim.status]
+    : undefined;
+  const warrantyEnd = warrantyEndsAt(booking.completedAt);
+  const warrantyUntil = warrantyEnd
+    ? warrantyEnd.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" })
+    : null;
 
   const actions = [
     // While a request is with the mechanic, it's withdrawn (on its card) before another is made.
@@ -142,6 +150,15 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
         caption="Available for 48 hours after the job is completed"
       />
     ),
+    canClaimWarranty(booking, now) && (
+      <ListRow
+        key="warranty"
+        href={`/dashboard/disputes/new/${booking.id}?kind=warranty`}
+        icon={ShieldCheck}
+        title="Make a warranty claim"
+        caption={warrantyUntil ? `Until ${warrantyUntil} or 12,000 miles, whichever comes first` : "12 months or 12,000 miles, whichever comes first"}
+      />
+    ),
     booking.dispute && (
       <ListRow
         key="dispute"
@@ -149,6 +166,15 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
         icon={Scale}
         title="View dispute"
         caption={disputeStatus}
+      />
+    ),
+    booking.warrantyClaim && (
+      <ListRow
+        key="claim"
+        href={`/dashboard/disputes/${booking.warrantyClaim.id}`}
+        icon={ShieldCheck}
+        title="View warranty claim"
+        caption={claimStatus}
       />
     ),
   ].filter(Boolean);

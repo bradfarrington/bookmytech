@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { sendEmail } from "@/lib/email/send";
 import { renderTemplateEmail } from "@/emails/resolve";
 import { formatPrice, formatJobNumber } from "@/lib/utils";
-import { RESOLUTION_LABELS, mechanicPayoutLine, type ResolutionKind } from "@/lib/disputes/constants";
+import { RESOLUTION_LABELS, RESOLUTION_OPTIONS, mechanicPayoutLine, type ResolutionKind } from "@/lib/disputes/constants";
 import { grantCredit } from "@/lib/credits/credits";
 import { refundPayment } from "@/lib/stripe/refund";
 import { recordRefundClawback, recordRefundFromMechanicStripe } from "@/lib/mechanics/balance";
@@ -156,6 +156,8 @@ export async function resolveDispute(
     return { ok: false, error: "This dispute is already closed." };
   const note = input.note.trim();
   if (!note) return { ok: false, error: "Add a customer-facing explanation for the decision." };
+  if (!RESOLUTION_OPTIONS[dispute.kind].includes(input.resolution))
+    return { ok: false, error: "Pick an outcome from the list." };
 
   // Money model (owner decision 2026-08-27, replacing the reverse-on-open hold):
   // the mechanic was paid at completion and KEEPS that transfer whatever the
@@ -270,14 +272,23 @@ export async function resolveDispute(
       resolved_by_role: "admin",
     })
     .eq("id", disputeId);
-  await admin.from("bookings").update({ status: "completed" }).eq("id", dispute.booking_id);
+  // A warranty claim never moved the booking (and a dispute opened beside it
+  // may still be open), so only a dispute puts it back to `completed`.
+  if (dispute.kind !== "warranty")
+    await admin.from("bookings").update({ status: "completed" }).eq("id", dispute.booking_id);
   await admin.from("booking_events").insert({
     booking_id: dispute.booking_id,
     event_type: "dispute_resolved",
     actor_id: userId,
     actor_role: "admin",
     reason: RESOLUTION_LABELS[input.resolution],
-    payload: { dispute_id: disputeId, resolution: input.resolution, refund_pence: refundPence, credit_pence: creditPence },
+    payload: {
+      dispute_id: disputeId,
+      resolution: input.resolution,
+      refund_pence: refundPence,
+      credit_pence: creditPence,
+      kind: dispute.kind,
+    },
   });
 
   // 6) Tell both parties.

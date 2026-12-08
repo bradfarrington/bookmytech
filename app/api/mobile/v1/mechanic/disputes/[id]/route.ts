@@ -14,6 +14,8 @@ import { mechanicDisputeViewFor } from "@/lib/disputes/mechanic-view";
 //       resolved, and
 //         can: { reply, escalate, withdraw }
 //       `withdraw` is only ever true on an issue the mechanic raised themselves.
+//       Task 89 (added): `kind` ("dispute" | "warranty"), `kindLabel`, and on a
+//       warranty claim the customer's `mileage` and `faultNoticedOn`.
 // 403:  not a party to it.   404: no such dispute.
 //       Otherwise `{ error }`: 401, 403 (not a mechanic), 429, 500.
 //

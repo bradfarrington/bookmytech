@@ -119,6 +119,19 @@ You are working on **Book My Tech**, a UK mobile-mechanic booking platform. This
 
 ## Current task
 
+### 📌 2026-12-08: Warranty claims (Task 89). Committed, NOT pushed; migration 0097 NOT yet applied.
+
+Gareth: a customer couldn't raise anything once the 48-hour dispute window had closed, though we promise a 12-month / 12,000-mile warranty. Brad chose to keep the 48-hour dispute and add a **warranty claim**, open for 12 months after the job. Full detail is in `docs/tasks/89-warranty-claims.md`.
+- A claim is a `disputes` row with `kind = 'warranty'`, plus the customer's `mileage` and `fault_noticed_on`. A booking can have one dispute and one claim. A claim never changes the booking status. It uses the same thread, 48-hour escalation and admin decision. New outcomes: "Put right under warranty" and "Not covered by the warranty".
+- The 12,000 miles are **flagged to the admin, not enforced** (miles since the work, measured against `bookings.mileage`). A mileage below the job's reading is refused.
+
+**Order to release (Brad):**
+1. **Apply `supabase/migrations/0097_warranty_claims.sql`** in the Supabase SQL editor **before** deploying: the website reads and writes `disputes.kind`, and every dispute page fails without it.
+2. **Push and deploy the website.**
+3. **Both apps:** `npm run db:types` (the three columns were added to `src/types/database.ts` by hand, so this only confirms them), then new builds. Changes are committed, not pushed, in `bmt-customer-app` and `bmt-mechanic-app`. Their `RELEASE_NOTES.md` have the store text.
+
+**Mobile API, additive only:** `POST /bookings/:id/disputes` takes optional `kind: "warranty"`, `mileage` and `faultNoticedOn`. The mechanic's `GET /mechanic/disputes/:id` adds `kind`, `kindLabel`, `mileage` and `faultNoticedOn`. Old builds keep working, with one gap: a booking that has both a dispute and a claim shows neither card in an old build (`.maybeSingle()` on two rows). We're pre-launch, so this affects no real customer.
+
 ### 📌 2026-12-03: No estimated card fee. Pushed; migration 0096 NOT yet applied.
 
 Gareth didn't like the job showing an estimated Stripe card fee (1.5% + 20p) and then a different real fee. His test jobs used Stripe's 4242 card, a US card charged about 3.15% + 20p, but premium, business and foreign cards would also differ in live, and each approved extra is a separate charge with its own 20p. Brad chose to **hide the estimate** (not a fixed fee, not BMT paying card fees), and to say nothing about the fee until the job is charged:

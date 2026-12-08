@@ -30,7 +30,10 @@ export default async function CustomerDisputePage({
 
   return (
     <Screen>
-      <PageHeader title="Dispute" backHref={`/dashboard/bookings/${loaded.bookingId}`} />
+      <PageHeader
+        title={loaded.data.kind === "warranty" ? "Warranty claim" : "Dispute"}
+        backHref={`/dashboard/bookings/${loaded.bookingId}`}
+      />
       <Stack>
         {talking && (
           <Notice icon={MessagesSquare} title="Talk it through with your mechanic">

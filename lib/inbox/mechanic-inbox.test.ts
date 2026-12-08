@@ -95,6 +95,13 @@ describe("disputes", () => {
     expect(describeDispute({ ...dispute, status: "resolved" }, JOB, now)).toMatchObject({ urgent: false, tone: "neutral", reference: "Job 04210 · Resolved" });
     expect(describeDispute({ ...dispute, opened_by_role: "mechanic", reason_category: "abusive" }, JOB, now).title).toBe("Issue you raised");
   });
+
+  it("calls a warranty claim a warranty claim", () => {
+    expect(describeDispute({ ...dispute, kind: "warranty", reason_category: "part_failed" }, JOB, now)).toMatchObject({
+      title: "Warranty claim from Marcus B",
+      detail: "A part has failed",
+    });
+  });
 });
 
 describe("payouts and reviews", () => {

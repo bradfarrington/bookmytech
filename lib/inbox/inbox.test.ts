@@ -18,6 +18,13 @@ describe("describeEvent", () => {
     expect(describeEvent(event("status_changed", {}))).toBeNull();
   });
 
+  it("words a warranty claim's events as a claim, not a dispute", () => {
+    expect(describeEvent(event("dispute_opened", { kind: "warranty" }))).toBe("Warranty claim made");
+    expect(describeEvent(event("dispute_resolved", { kind: "warranty" }))).toBe("Warranty claim resolved");
+    expect(describeEvent(event("dispute_opened", { kind: "dispute" }))).toBe("Dispute opened");
+    expect(describeEvent(event("dispute_opened"))).toBe("Dispute opened");
+  });
+
   it("leaves internal event types out", () => {
     expect(describeEvent(event("payout_transferred"))).toBeNull();
     expect(describeEvent(event("note"))).toBeNull();

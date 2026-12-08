@@ -15,7 +15,7 @@ const FAQS: FaqItem[] = [
   {
     question: "What if I'm not happy with the work?",
     answer:
-      "Eligible repairs are covered by our warranty on parts and labour for 12 months or 12,000 miles, whichever comes first. If something isn't right, contact us and we'll look into it under the warranty.",
+      "Eligible repairs are covered by our warranty on parts and labour for 12 months or 12,000 miles, whichever comes first. If something isn't right, report it from your booking, or make a warranty claim there later on, and we'll look into it with your mechanic.",
   },
   {
     question: "Do I pay upfront?",

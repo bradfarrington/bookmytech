@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { REASON_LABELS, type DisputeStatus, type ResolutionKind } from "./constants";
+import { REASON_LABELS, disputeKindOf, type DisputeKind, type DisputeStatus, type ResolutionKind } from "./constants";
 
 // The mechanic's dispute list (Task 25). Takes whichever Supabase client the
 // caller holds — the mechanic pages pass their RLS-aware server client, so
@@ -16,6 +16,8 @@ export const OPEN_DISPUTE_STATUSES: readonly DisputeStatus[] = ["opened", "respo
 
 export interface MechanicDisputeRow {
   id: string;
+  /** Task 89: a dispute, or the customer's warranty claim. */
+  kind: DisputeKind;
   status: DisputeStatus;
   openedByRole: "customer" | "mechanic";
   reasonLabel: string;
@@ -42,6 +44,7 @@ interface RawBooking {
 
 interface RawDispute {
   id: string;
+  kind: string | null;
   status: string;
   opened_by_role: string;
   reason_category: string;
@@ -64,7 +67,7 @@ export async function listMechanicDisputes(
   const { data } = await client
     .from("disputes")
     .select(
-      `id, status, opened_by_role, reason_category, created_at, resolved_at, resolution,
+      `id, kind, status, opened_by_role, reason_category, created_at, resolved_at, resolution,
        resolution_refund_pence,
        booking:bookings!inner(id, job_number, repair_description, vehicle_reg, customer_name, mechanic_id)`,
     )
@@ -78,6 +81,7 @@ export async function listMechanicDisputes(
     if (!booking || booking.mechanic_id !== mechanicId) continue;
     rows.push({
       id: d.id,
+      kind: disputeKindOf(d.kind),
       status: d.status as DisputeStatus,
       openedByRole: d.opened_by_role === "mechanic" ? "mechanic" : "customer",
       reasonLabel: REASON_LABELS[d.reason_category] ?? d.reason_category,

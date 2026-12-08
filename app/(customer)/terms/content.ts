@@ -680,7 +680,7 @@ export function buildSections(tiers: CancelFeeTiers): LegalSection[] {
   {
     heading: "Making a Warranty Claim",
     blocks: [
-      { type: "p", text: "If you believe a repair covered by the warranty has failed, contact:" },
+      { type: "p", text: "If you believe a repair covered by the warranty has failed, you can make a warranty claim from the booking in your Book My Tech account, or contact:" },
       { type: "p", text: "support@bookmytech.co.uk" },
       { type: "p", text: "Please provide:" },
       {

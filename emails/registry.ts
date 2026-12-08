@@ -1356,6 +1356,52 @@ export const EMAIL_TEMPLATE_DEFS: readonly EmailTemplateDef[] = [
       { id: "link", type: "paragraph", text: "[View the dispute →]({{link}})" },
     ],
   },
+  // Task 89: a customer's claim under the 12-month / 12,000-mile warranty. It
+  // is a dispute row with kind 'warranty', so everything after the opening
+  // (replies, escalation, the decision) uses the dispute templates.
+  {
+    key: "warranty_claim_opened_admin",
+    label: "Warranty claim made (admin alert)",
+    description: "Internal alert to ops when a customer makes a warranty claim on a past job.",
+    category: "dispute",
+    subject: "Warranty claim | Booking {{ref}}",
+    preheader: "A customer has made a warranty claim.",
+    variables: [
+      { name: "service", description: "Service name", example: "Front brake pads" },
+      { name: "ref", description: "Booking reference", example: "00123" },
+      { name: "mileage_line", description: "Mileage now, and since the work", example: "Mileage now: 61,200, 3,400 miles since the work." },
+      { name: "link", description: "Admin dispute link", example: "https://bookmytech.co.uk/admin/disputes/…" },
+    ],
+    blocks: [
+      { id: "heading", type: "heading", text: "A warranty claim has been made" },
+      { id: "body", type: "paragraph", text: "The customer has made a warranty claim on **{{service}}** (ref {{ref}})." },
+      { id: "mileage", type: "paragraph", text: "{{mileage_line}}" },
+      { id: "advice", type: "note", text: "The mechanic has 48 hours to respond before it comes to you. Check the claim against the warranty terms and exclusions." },
+      { id: "link", type: "paragraph", text: "[Open the claim →]({{link}})" },
+    ],
+  },
+  {
+    key: "warranty_claim_opened_mechanic",
+    label: "Warranty claim made (to mechanic)",
+    description: "Sent to the mechanic when a customer makes a warranty claim on one of their past jobs.",
+    category: "dispute",
+    subject: "Warranty claim on a past job | Booking {{ref}}",
+    preheader: "A customer has made a warranty claim on your work.",
+    variables: [
+      { name: "service", description: "Service name", example: "Front brake pads" },
+      { name: "ref", description: "Booking reference", example: "00123" },
+      { name: "link", description: "Mechanic dispute link", example: "https://bookmytech.co.uk/mechanic/disputes/…" },
+    ],
+    blocks: [
+      { id: "heading", type: "heading", text: "A customer has made a warranty claim" },
+      {
+        id: "body",
+        type: "paragraph",
+        text: "The customer on **{{service}}** (ref {{ref}}) says something has gone wrong with the work under the 12-month warranty. Please reply with your account so we can work out what's needed. You may be asked to inspect the car.",
+      },
+      { id: "link", type: "paragraph", text: "[Reply to the claim →]({{link}})" },
+    ],
+  },
   {
     key: "dispute_responded_admin",
     label: "Dispute responded (admin alert)",

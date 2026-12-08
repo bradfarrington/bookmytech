@@ -2,11 +2,19 @@ import { openDisputeFor, type OpenDisputeInput } from "@/lib/disputes/core";
 import { isUuid, mobileActionCaller } from "@/lib/mobile/customer-actions";
 import { apiError, apiOk, readJsonBody } from "@/lib/mobile/respond";
 
-// POST /api/mobile/v1/bookings/:id/disputes — raise a dispute on a job.
-// AUTHENTICATED.
+// POST /api/mobile/v1/bookings/:id/disputes — raise a dispute, or make a
+// warranty claim, on a job. AUTHENTICATED.
 //
-// Body: { reasonCategory, description, photos?, refundRequestedPence? }
-//       `reasonCategory` is one of CUSTOMER_REASONS in lib/disputes/constants.ts:
+// Body: { kind?, reasonCategory, description, photos?, refundRequestedPence?,
+//         mileage?, faultNoticedOn? }
+//       `kind` (Task 89, optional): "dispute" (the default, and what every
+//       build before it sends) or "warranty". A warranty claim is the
+//       12-month / 12,000-mile warranty: open for 12 months after completion,
+//       `reasonCategory` from WARRANTY_REASONS (part_failed | fault_returned |
+//       workmanship | other), and it NEEDS `mileage` (whole miles, the car's
+//       reading now) and `faultNoticedOn` ("YYYY-MM-DD", UK date).
+//       `refundRequestedPence` is ignored on a claim. One claim per booking.
+//       For a dispute, `reasonCategory` is one of CUSTOMER_REASONS in lib/disputes/constants.ts:
 //       workmanship | parts_cost | price | conduct | damage | other.
 //       `description` needs MIN_DESCRIPTION_CHARS (30) characters.
 //       `photos` are URLs returned by POST /disputes/photos — upload first, then
@@ -34,6 +42,9 @@ import { apiError, apiOk, readJsonBody } from "@/lib/mobile/respond";
 // thread straight from Supabase like it does bookings.
 
 interface DisputeBody {
+  kind?: unknown;
+  mileage?: unknown;
+  faultNoticedOn?: unknown;
   reasonCategory?: unknown;
   description?: unknown;
   photos?: unknown;
@@ -53,15 +64,24 @@ export async function POST(
   const auth = await mobileActionCaller(request, "action");
   if (!auth.ok) return auth.response;
 
-  const { reasonCategory, description, photos, refundRequestedPence } = parsed.body;
+  const { kind, mileage, faultNoticedOn, reasonCategory, description, photos, refundRequestedPence } = parsed.body;
+  if (kind !== undefined && kind !== null && kind !== "dispute" && kind !== "warranty") {
+    return apiError("We couldn't tell what you're raising. Please update the app and try again.", 400);
+  }
+  const warranty = kind === "warranty";
   if (typeof reasonCategory !== "string" || !reasonCategory.trim()) {
-    return apiError("Pick a reason for the dispute.", 400);
+    return apiError(warranty ? "Pick what's gone wrong." : "Pick a reason for the dispute.", 400);
   }
   if (typeof description !== "string") {
     return apiError("Please describe what went wrong.", 400);
   }
 
+  // A wrong type isn't a transport problem: it reaches the core as missing, and
+  // the core's own sentence ("Enter your car's current mileage…") comes back.
   const input: OpenDisputeInput = {
+    kind: warranty ? "warranty" : "dispute",
+    mileage: typeof mileage === "number" && Number.isFinite(mileage) ? mileage : null,
+    faultNoticedOn: typeof faultNoticedOn === "string" ? faultNoticedOn : null,
     reasonCategory: reasonCategory.trim(),
     description,
     photos: Array.isArray(photos)

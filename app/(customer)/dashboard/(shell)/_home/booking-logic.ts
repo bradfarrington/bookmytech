@@ -6,6 +6,7 @@
 import type { CustomerBooking } from "@/lib/dashboard/customer-bookings";
 import { isLiveStatus, isPastStatus } from "@/lib/bookings/status-meta";
 import { BOOKING_TIME_ZONE, daysBetweenKeys, londonDateKey } from "@/lib/slots";
+import { CUSTOMER_DISPUTE_WINDOW_MS, inDisputeWindow, inWarrantyWindow } from "@/lib/disputes/constants";
 
 /**
  * bookings.reschedule_status while a new time waits on an answer: from the
@@ -15,7 +16,7 @@ import { BOOKING_TIME_ZONE, daysBetweenKeys, londonDateKey } from "@/lib/slots";
 export const RESCHEDULE_PROPOSED = "proposed";
 
 /** A completed job can be reported for this long (the same rule as /dashboard/disputes/new). */
-export const DISPUTE_WINDOW_MS = 48 * 60 * 60 * 1000;
+export const DISPUTE_WINDOW_MS = CUSTOMER_DISPUTE_WINDOW_MS;
 
 /** How many past jobs Home shows before "Show all". */
 export const PAST_JOBS_SHOWN = 5;
@@ -157,8 +158,22 @@ export function canReportProblem(
   // shared `ownsBooking`, so a guest-era booking matched by email can raise one
   // like any other. Offering the link used to mean offering one that was refused.
   if (booking.status !== "completed" || booking.dispute || !booking.completedAt) return false;
-  const completedMs = new Date(booking.completedAt).getTime();
-  return Number.isFinite(completedMs) && completedMs > 0 && now.getTime() - completedMs <= DISPUTE_WINDOW_MS;
+  return inDisputeWindow(booking.completedAt, now);
+}
+
+/**
+ * "Make a warranty claim" (Task 89): a completed job, inside its 12 months, with
+ * no claim yet. Not while "Report a problem" is still on offer — in the first
+ * 48 hours that covers it, and two links for one problem is a choice nobody
+ * needs. The server takes a claim at any point in the 12 months either way.
+ */
+export function canClaimWarranty(
+  booking: Pick<CustomerBooking, "status" | "completedAt" | "dispute" | "warrantyClaim">,
+  now: Date,
+): boolean {
+  if (booking.status !== "completed" || booking.warrantyClaim || !booking.completedAt) return false;
+  if (canReportProblem(booking, now)) return false;
+  return inWarrantyWindow(booking.completedAt, now);
 }
 
 export interface PastJobAction {
@@ -166,10 +181,12 @@ export interface PastJobAction {
   href: string;
 }
 
-/** The one link a past-job card on Home offers: its dispute, a review, or Book again. */
+/** The one link a past-job card on Home offers: its warranty claim or dispute, a review, or Book again. */
 export function pastJobAction(
-  booking: Rebookable & Pick<CustomerBooking, "id" | "status" | "mechanicId" | "rating" | "dispute">,
+  booking: Rebookable & Pick<CustomerBooking, "id" | "status" | "mechanicId" | "rating" | "dispute" | "warrantyClaim">,
 ): PastJobAction | null {
+  // The claim first: it is always the later of the two.
+  if (booking.warrantyClaim) return { label: "View warranty claim", href: `/dashboard/disputes/${booking.warrantyClaim.id}` };
   if (booking.dispute) return { label: "View dispute", href: `/dashboard/disputes/${booking.dispute.id}` };
   if (canReview(booking)) return { label: "Rate your mechanic", href: `/dashboard/bookings/${booking.id}/review` };
   if (canRebook(booking)) return { label: "Book again", href: rebookHref(booking, booking.mechanicId) };

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CustomerBooking } from "@/lib/dashboard/customer-bookings";
 import {
+  canClaimWarranty,
   canReportProblem,
   clockLabel,
   firstNameOf,
@@ -60,6 +61,7 @@ function booking(overrides: Partial<CustomerBooking> = {}): CustomerBooking {
     pendingRevision: null,
     rating: null,
     dispute: null,
+    warrantyClaim: null,
     ownedByAccount: true,
     whenLabel: "Tue 20 Jan · 10am–12pm",
     ...overrides,
@@ -172,7 +174,51 @@ describe("canReportProblem", () => {
   });
 });
 
+describe("canClaimWarranty", () => {
+  const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
+
+  it("takes over from Report a problem once the 48 hours are up, for 12 months", () => {
+    expect(canClaimWarranty(booking({ status: "completed", completedAt: hoursAgo(47) }), NOW)).toBe(false);
+    expect(canClaimWarranty(booking({ status: "completed", completedAt: hoursAgo(49) }), NOW)).toBe(true);
+    // 15 Jan 2025 → 15 Jan 2026 is the last day.
+    expect(canClaimWarranty(booking({ status: "completed", completedAt: "2025-01-15T13:00:00Z" }), NOW)).toBe(true);
+    expect(canClaimWarranty(booking({ status: "completed", completedAt: "2025-01-15T11:00:00Z" }), NOW)).toBe(false);
+  });
+
+  it("is offered inside the 48 hours when a dispute has already been raised and settled", () => {
+    expect(
+      canClaimWarranty(
+        booking({ status: "completed", completedAt: hoursAgo(10), dispute: { id: "d1", status: "resolved" } }),
+        NOW,
+      ),
+    ).toBe(true);
+  });
+
+  it("is offered once, and only on a completed job", () => {
+    expect(
+      canClaimWarranty(
+        booking({ status: "completed", completedAt: hoursAgo(100), warrantyClaim: { id: "w1", status: "opened" } }),
+        NOW,
+      ),
+    ).toBe(false);
+    expect(canClaimWarranty(booking({ status: "disputed", completedAt: hoursAgo(100) }), NOW)).toBe(false);
+    expect(canClaimWarranty(booking({ status: "cancelled", completedAt: hoursAgo(100) }), NOW)).toBe(false);
+  });
+});
+
 describe("pastJobAction", () => {
+  it("points at a warranty claim before an earlier dispute", () => {
+    expect(
+      pastJobAction(
+        booking({
+          status: "completed",
+          dispute: { id: "d1", status: "resolved" },
+          warrantyClaim: { id: "w1", status: "opened" },
+        }),
+      ),
+    ).toEqual({ label: "View warranty claim", href: "/dashboard/disputes/w1" });
+  });
+
   it("points at the dispute first", () => {
     expect(pastJobAction(booking({ status: "disputed", dispute: { id: "d1", status: "opened" } }))).toEqual({
       label: "View dispute",

@@ -2,7 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ownsBooking, type BookingCaller } from "@/lib/bookings/ownership";
 import type { DisputeDetailData } from "@/components/disputes/dispute-detail";
-import type { DisputeStatus, ResolutionKind } from "@/lib/disputes/constants";
+import { disputeKindOf, type DisputeStatus, type ResolutionKind } from "@/lib/disputes/constants";
 import { formatJobNumber } from "@/lib/utils";
 
 export interface LoadedDispute {
@@ -24,8 +24,8 @@ export async function loadDispute(
   const { data: d } = await admin
     .from("disputes")
     .select(
-      `id, booking_id, opened_by, opened_by_role, reason_category, description, photos,
-       refund_requested_pence, status, created_at, resolution, resolution_note,
+      `id, booking_id, kind, mileage, fault_noticed_on, opened_by, opened_by_role, reason_category,
+       description, photos, refund_requested_pence, status, created_at, resolution, resolution_note,
        resolution_refund_pence, resolution_credit_pence`,
     )
     .eq("id", disputeId)
@@ -59,6 +59,9 @@ export async function loadDispute(
 
   const data: DisputeDetailData = {
     disputeId: d.id,
+    kind: disputeKindOf(d.kind),
+    mileage: d.mileage ?? null,
+    faultNoticedOn: d.fault_noticed_on ?? null,
     status: d.status as DisputeStatus,
     serviceName,
     ref: formatJobNumber((b as { job_number: number | null }).job_number),

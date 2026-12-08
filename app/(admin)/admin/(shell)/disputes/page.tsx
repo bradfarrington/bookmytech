@@ -4,6 +4,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { formatJobNumber } from "@/lib/utils";
 import {
   REASON_LABELS,
+  DISPUTE_KIND_LABELS,
+  disputeKindOf,
   DISPUTE_STATUS_LABELS,
   DISPUTE_STATUS_TONES,
   type DisputeStatus,
@@ -23,6 +25,7 @@ const PRIORITY: Record<string, number> = {
 
 interface Row {
   id: string;
+  kind: string | null;
   status: string;
   opened_by_role: string;
   reason_category: string;
@@ -49,7 +52,7 @@ export default async function AdminDisputesPage() {
   const admin = createAdminClient();
   const { data } = await admin
     .from("disputes")
-    .select("id, status, opened_by_role, reason_category, created_at, booking:bookings(id, job_number, repair_description)")
+    .select("id, kind, status, opened_by_role, reason_category, created_at, booking:bookings(id, job_number, repair_description)")
     .order("created_at", { ascending: true });
 
   const rows = ((data as Row[]) ?? []).sort(
@@ -63,7 +66,7 @@ export default async function AdminDisputesPage() {
       <div>
         <h1 className="text-2xl font-bold text-text-primary">Disputes</h1>
         <p className="text-text-secondary">
-          {open.length} open · {needsArbitration} awaiting your arbitration. You mediate: step in when the parties can&apos;t resolve it themselves.
+          {open.length} open · {needsArbitration} awaiting your arbitration. Disputes and warranty claims. You mediate: step in when the parties can&apos;t resolve it themselves.
         </p>
       </div>
 
@@ -79,6 +82,7 @@ export default async function AdminDisputesPage() {
             <thead className="border-b border-border bg-surface text-left text-xs uppercase tracking-wide text-text-muted">
               <tr>
                 <th className="px-4 py-3 font-semibold">Ref</th>
+                <th className="px-4 py-3 font-semibold">Type</th>
                 <th className="px-4 py-3 font-semibold">Repair</th>
                 <th className="px-4 py-3 font-semibold">Reason</th>
                 <th className="px-4 py-3 font-semibold">Raised by</th>
@@ -96,6 +100,7 @@ export default async function AdminDisputesPage() {
                         #{formatJobNumber(b?.job_number)}
                       </Link>
                     </td>
+                    <td className="px-4 py-3 text-text-secondary">{DISPUTE_KIND_LABELS[disputeKindOf(r.kind)]}</td>
                     <td className="px-4 py-3 text-text-primary">{repairName(r)}</td>
                     <td className="px-4 py-3 text-text-secondary">{REASON_LABELS[r.reason_category] ?? r.reason_category}</td>
                     <td className="px-4 py-3 capitalize text-text-secondary">{r.opened_by_role}</td>

@@ -9,15 +9,22 @@ import { DisputeThread } from "./dispute-thread";
 import { withdrawDispute, escalateDispute } from "@/app/actions/disputes";
 import {
   REASON_LABELS,
+  DISPUTE_KIND_LABELS,
   DISPUTE_STATUS_LABELS,
   DISPUTE_STATUS_TONES,
   RESOLUTION_LABELS,
+  type DisputeKind,
   type DisputeStatus,
   type ResolutionKind,
 } from "@/lib/disputes/constants";
 
 export interface DisputeDetailData {
   disputeId: string;
+  /** Task 89: a 48-hour dispute, or a warranty claim. */
+  kind: DisputeKind;
+  /** Warranty claims: the car's mileage when claimed, and the day the fault was noticed. */
+  mileage: number | null;
+  faultNoticedOn: string | null;
   status: DisputeStatus;
   serviceName: string;
   ref: string;
@@ -76,9 +83,20 @@ export function DisputeDetail({
       {/* The opener's case */}
       <div className="rounded-2xl border border-border bg-surface-card p-5">
         <p className="mb-1 text-xs font-bold uppercase tracking-wide text-text-muted">
+          {data.kind === "warranty" && <>{DISPUTE_KIND_LABELS.warranty} · </>}
           {REASON_LABELS[data.reasonCategory] ?? data.reasonCategory} · raised by the {data.openedByRole}
         </p>
         <p className="whitespace-pre-wrap text-sm text-text-primary">{data.description}</p>
+        {data.kind === "warranty" && (data.faultNoticedOn || data.mileage != null) && (
+          <p className="mt-2 text-sm font-medium text-text-secondary">
+            {[
+              data.faultNoticedOn && `Noticed ${formatDay(data.faultNoticedOn)}`,
+              data.mileage != null && `${data.mileage.toLocaleString("en-GB")} miles`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        )}
         {data.refundRequestedPence != null && (
           <p className="mt-2 text-sm font-medium text-text-secondary">
             Refund sought: {formatPrice(data.refundRequestedPence)}
@@ -119,7 +137,7 @@ export function DisputeDetail({
         <DisputeThread disputeId={data.disputeId} viewerRole={viewerRole} closed={closed} />
         {viewerRole !== "admin" && data.status === "escalated" && (
           <p className="mt-2 text-xs text-text-muted">
-            Book My Tech is reviewing this dispute and will make a decision shortly.
+            Book My Tech is reviewing this {data.kind === "warranty" ? "claim" : "dispute"} and will make a decision shortly.
           </p>
         )}
       </div>
@@ -131,7 +149,7 @@ export function DisputeDetail({
         <div className="flex flex-wrap gap-3">
           {canWithdraw && (
             <Button variant="secondary" onClick={() => run(() => withdrawDispute(data.disputeId))} disabled={pending} iconLeft={pending ? Loader2 : undefined}>
-              {data.openedByRole === viewerRole ? "Withdraw (we've sorted it)" : "Close dispute"}
+              {data.openedByRole === viewerRole ? "Withdraw (we've sorted it)" : data.kind === "warranty" ? "Close claim" : "Close dispute"}
             </Button>
           )}
           {canEscalate && (
@@ -143,4 +161,12 @@ export function DisputeDetail({
       )}
     </div>
   );
+}
+
+/** "12 Mar 2027" from "2027-03-12". */
+function formatDay(day: string): string {
+  const at = new Date(`${day}T12:00:00Z`);
+  return Number.isNaN(at.getTime())
+    ? day
+    : at.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/London" });
 }

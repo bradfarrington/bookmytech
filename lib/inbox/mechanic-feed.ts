@@ -87,7 +87,7 @@ async function threadItems(admin: Admin, mechanicId: string): Promise<MechanicIn
 async function disputeDrafts(admin: Admin, mechanicId: string, now: Date): Promise<InboxDraft[]> {
   const { data, error } = await admin
     .from("disputes")
-    .select(`id, status, opened_by_role, reason_category, created_at, responded_at, booking:bookings!inner(${JOB_COLUMNS})`)
+    .select(`id, kind, status, opened_by_role, reason_category, created_at, responded_at, booking:bookings!inner(${JOB_COLUMNS})`)
     .eq("booking.mechanic_id", mechanicId)
     .order("created_at", { ascending: false })
     .limit(FEED_LIMIT);

@@ -26,8 +26,8 @@ async function runEscalation() {
   // opened > 48h ago (other party never engaged) OR responded > 48h ago (no
   // agreement reached). Two simple queries, merged.
   const [{ data: staleOpened }, { data: staleResponded }] = await Promise.all([
-    admin.from("disputes").select("id, booking_id").eq("status", "opened").lt("created_at", cutoff),
-    admin.from("disputes").select("id, booking_id").eq("status", "responded").lt("responded_at", cutoff),
+    admin.from("disputes").select("id, booking_id, kind").eq("status", "opened").lt("created_at", cutoff),
+    admin.from("disputes").select("id, booking_id, kind").eq("status", "responded").lt("responded_at", cutoff),
   ]);
 
   const due = [...(staleOpened ?? []), ...(staleResponded ?? [])];
@@ -41,7 +41,7 @@ async function runEscalation() {
       event_type: "dispute_escalated",
       actor_role: "system",
       reason: `Auto-escalated after ${ESCALATION_HOURS}h without resolution.`,
-      payload: { dispute_id: d.id, escalated_by: "system" },
+      payload: { dispute_id: d.id, escalated_by: "system", kind: d.kind },
     });
   }
 

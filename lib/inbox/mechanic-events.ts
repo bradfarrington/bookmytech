@@ -133,6 +133,8 @@ export function describeMechanicEvent(event: MechanicEvent, mechanicId: string, 
   }
   if (event.event_type === "dispute_escalated" || event.event_type === "dispute_resolved") {
     if (typeof payload?.dispute_id === "string") link = { type: "dispute", id: payload.dispute_id };
+    if (payload?.kind === "warranty")
+      title = event.event_type === "dispute_escalated" ? "Warranty claim passed to Book My Tech" : "Warranty claim resolved";
   }
   if (event.event_type === "payment_refunded" && typeof payload?.amount_pence === "number") {
     detail = [formatPrice(payload.amount_pence), detail].filter(Boolean).join(" · ");
@@ -157,6 +159,8 @@ export function describeMechanicEvent(event: MechanicEvent, mechanicId: string, 
 
 export interface FeedDispute {
   id: string;
+  /** Task 89. Absent on rows read before 0097, which are all disputes. */
+  kind?: string | null;
   status: string;
   opened_by_role: string;
   reason_category: string;
@@ -180,9 +184,11 @@ export function describeDispute(d: FeedDispute, job: JobRef & { customer_name?: 
     id: `dispute:${d.id}`,
     tab: "alerts",
     title:
-      d.opened_by_role === "customer"
-        ? `Dispute opened by ${shortPersonName(job.customer_name, "the customer")}`
-        : "Issue you raised",
+      d.kind === "warranty"
+        ? `Warranty claim from ${shortPersonName(job.customer_name, "the customer")}`
+        : d.opened_by_role === "customer"
+          ? `Dispute opened by ${shortPersonName(job.customer_name, "the customer")}`
+          : "Issue you raised",
     detail: REASON_LABELS[d.reason_category] ?? d.reason_category,
     reference: jobReference(job, clock),
     at: d.created_at,
