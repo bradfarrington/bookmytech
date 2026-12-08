@@ -1,6 +1,6 @@
 # Task 89: Warranty claims (12 months / 12,000 miles)
 
-**Status:** 🟡 **Built 2026-12-08, not yet run end to end.** Website, mobile API and both apps are done. Typecheck, lint and all 977 unit tests pass, and the customer app's iOS bundle builds. Migration `0097` is written but **not applied**, and the website needs it before it deploys. Deviations: the claim is a `disputes` row with `kind = 'warranty'`, not a new table. The 12,000-mile limit is flagged to the admin, not enforced. The app takes the date as typed DD/MM/YYYY, because the app has no native date picker.
+**Status:** 🟡 **Built 2026-12-08, not yet run end to end.** Website, mobile API and both apps are done. Typecheck, lint and all 977 unit tests pass, and the customer app's iOS bundle builds. Migration `0097` applied 2026-12-08 and everything pushed. App types checked against the live schema. Deviations: the claim is a `disputes` row with `kind = 'warranty'`, not a new table. The 12,000-mile limit is flagged to the admin, not enforced. The app takes the date as typed DD/MM/YYYY, because the app has no native date picker.
 
 ## Why (Gareth, via Brad, 2026-12-08)
 
@@ -63,9 +63,10 @@ Builds before this change read a booking's dispute with `.eq('booking_id').maybe
 - [x] The admin resolves with warranty outcomes. Refunds still work through the existing path.
 - [x] The mechanic sees the claim on the website and in the app, and can reply and escalate as on a dispute.
 - [x] Unit tests: dashboard rules (`canClaimWarranty`, `pastJobAction`), and the customer and mechanic inbox wording.
-- [ ] Migration `0097` applied. **Brad.**
+- [x] Migration `0097` applied (Brad, 2026-12-08).
 - [ ] Run end to end: a completed job → wait past 48h, or backdate `completed_at` → claim from the app → the mechanic replies → the admin resolves "Put right under warranty".
-- [ ] `npm run db:types` in both apps after 0097, and new app builds.
+- [x] Both apps' types match the live schema (generated and compared 2026-12-08).
+- [ ] New app builds.
 
 ## When complete
 

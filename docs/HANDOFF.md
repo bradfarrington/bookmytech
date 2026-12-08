@@ -119,27 +119,27 @@ You are working on **Book My Tech**, a UK mobile-mechanic booking platform. This
 
 ## Current task
 
-### 📌 2026-12-08: Offer the job to a previous mechanic first (Task 90). Committed, NOT pushed; migration 0098 NOT yet applied.
+### 📌 2026-12-08: Offer the job to a previous mechanic first (Task 90). Pushed; migration 0098 applied 2026-12-08.
 
 A repeat customer can pick one of their previous mechanics at checkout. The job goes to that mechanic only, even if they're offline, for 2 hours. It ends at least 2 hours before the slot, and there's no reservation at all if that leaves under 30 minutes. If they decline, it goes to everyone at once. If they don't answer, the 5-minute sweep sends it to everyone. "Everyone" uses the usual criteria. A mechanic who can't take jobs (suspended, no card payments, out of area) is skipped straight away. The server now refuses a mechanic the customer has never used. Full detail is in `docs/tasks/90-offer-to-a-previous-mechanic.md`.
 
 **Order to release (Brad):**
-1. **Apply `supabase/migrations/0098_preferred_mechanic_reservation.sql`**, after 0097, **before** deploying: dispatch, offers, checkout and the trackers read the new columns.
-2. **Push and deploy the website.**
-3. **Both apps:** `npm run db:types`, then new builds (same builds as Task 89). Their `RELEASE_NOTES.md` have the store text.
+1. ~~Apply `0098`~~ ✅ Brad, 2026-12-08.
+2. ~~Push the website~~ ✅ 2026-12-08: it deploys from main.
+3. **Both apps:** new builds (same builds as Task 89). Their `database.ts` already match the live schema (checked against `supabase gen types` on 2026-12-08). Both apps are pushed. Their `RELEASE_NOTES.md` have the store text.
 
 **API, additive only:** the mechanic's `GET /offers` adds `askedForYou` and `reservedForYouUntil`. `preferredMechanicId` on booking creation is now checked against the customer's previous mechanics, and an unknown one is dropped rather than refused. Old app builds keep working. An old customer build still shows the "same mechanic" switch for a rebook, and dispatch now reserves the job properly for that mechanic.
 
-### 📌 2026-12-08: Warranty claims (Task 89). Committed, NOT pushed; migration 0097 NOT yet applied.
+### 📌 2026-12-08: Warranty claims (Task 89). Pushed; migration 0097 applied 2026-12-08.
 
 Gareth: a customer couldn't raise anything once the 48-hour dispute window had closed, though we promise a 12-month / 12,000-mile warranty. Brad chose to keep the 48-hour dispute and add a **warranty claim**, open for 12 months after the job. Full detail is in `docs/tasks/89-warranty-claims.md`.
 - A claim is a `disputes` row with `kind = 'warranty'`, plus the customer's `mileage` and `fault_noticed_on`. A booking can have one dispute and one claim. A claim never changes the booking status. It uses the same thread, 48-hour escalation and admin decision. New outcomes: "Put right under warranty" and "Not covered by the warranty".
 - The 12,000 miles are **flagged to the admin, not enforced** (miles since the work, measured against `bookings.mileage`). A mileage below the job's reading is refused.
 
 **Order to release (Brad):**
-1. **Apply `supabase/migrations/0097_warranty_claims.sql`** in the Supabase SQL editor **before** deploying: the website reads and writes `disputes.kind`, and every dispute page fails without it.
-2. **Push and deploy the website.**
-3. **Both apps:** `npm run db:types` (the three columns were added to `src/types/database.ts` by hand, so this only confirms them), then new builds. Changes are committed, not pushed, in `bmt-customer-app` and `bmt-mechanic-app`. Their `RELEASE_NOTES.md` have the store text.
+1. ~~Apply `0097`~~ ✅ Brad, 2026-12-08.
+2. ~~Push the website~~ ✅ 2026-12-08.
+3. **Both apps:** new builds. Their types match the live schema (checked 2026-12-08), and both are pushed.
 
 **Mobile API, additive only:** `POST /bookings/:id/disputes` takes optional `kind: "warranty"`, `mileage` and `faultNoticedOn`. The mechanic's `GET /mechanic/disputes/:id` adds `kind`, `kindLabel`, `mileage` and `faultNoticedOn`. Old builds keep working, with one gap: a booking that has both a dispute and a claim shows neither card in an old build (`.maybeSingle()` on two rows). We're pre-launch, so this affects no real customer.
 

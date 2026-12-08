@@ -1,6 +1,6 @@
 # Task 90: Offer the job to a previous mechanic first
 
-**Status:** 🟡 **Built 2026-12-08, not yet run end to end.** Website, API and both apps are done. Typecheck, lint and all 984 unit tests pass. Migration `0098` is written but **not applied**, and the website needs it before it deploys. Deviations: none from the brief. Two owner calls are recorded below.
+**Status:** 🟡 **Built 2026-12-08, not yet run end to end.** Website, API and both apps are done. Typecheck, lint and all 984 unit tests pass. Migration `0098` applied 2026-12-08 and everything pushed. App types checked against the live schema. Deviations: none from the brief. Two owner calls are recorded below.
 
 ## Why (Brad, 2026-12-08)
 
@@ -68,9 +68,10 @@
 - [x] The server refuses a mechanic the customer hasn't used.
 - [x] The customer and the mechanic can see the reservation and when it ends.
 - [x] Unit tests for the window rule (`lib/dispatch/preferred-window.test.ts`).
-- [ ] Migration `0098` applied. **Brad.**
+- [x] Migration `0098` applied (Brad, 2026-12-08).
 - [ ] Run end to end: a customer with a past job → choose that mechanic → the mechanic declines → the job is offered to the others. Then again, letting it time out.
-- [ ] `npm run db:types` in both apps after 0098, then new builds.
+- [x] Both apps' types match the live schema (generated and compared 2026-12-08).
+- [ ] New app builds.
 
 ## When complete
 
