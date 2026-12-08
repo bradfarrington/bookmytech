@@ -119,6 +119,17 @@ You are working on **Book My Tech**, a UK mobile-mechanic booking platform. This
 
 ## Current task
 
+### 📌 2026-12-08: Offer the job to a previous mechanic first (Task 90). Committed, NOT pushed; migration 0098 NOT yet applied.
+
+A repeat customer can pick one of their previous mechanics at checkout. The job goes to that mechanic only, even if they're offline, for 2 hours. It ends at least 2 hours before the slot, and there's no reservation at all if that leaves under 30 minutes. If they decline, it goes to everyone at once. If they don't answer, the 5-minute sweep sends it to everyone. "Everyone" uses the usual criteria. A mechanic who can't take jobs (suspended, no card payments, out of area) is skipped straight away. The server now refuses a mechanic the customer has never used. Full detail is in `docs/tasks/90-offer-to-a-previous-mechanic.md`.
+
+**Order to release (Brad):**
+1. **Apply `supabase/migrations/0098_preferred_mechanic_reservation.sql`**, after 0097, **before** deploying: dispatch, offers, checkout and the trackers read the new columns.
+2. **Push and deploy the website.**
+3. **Both apps:** `npm run db:types`, then new builds (same builds as Task 89). Their `RELEASE_NOTES.md` have the store text.
+
+**API, additive only:** the mechanic's `GET /offers` adds `askedForYou` and `reservedForYouUntil`. `preferredMechanicId` on booking creation is now checked against the customer's previous mechanics, and an unknown one is dropped rather than refused. Old app builds keep working. An old customer build still shows the "same mechanic" switch for a rebook, and dispatch now reserves the job properly for that mechanic.
+
 ### 📌 2026-12-08: Warranty claims (Task 89). Committed, NOT pushed; migration 0097 NOT yet applied.
 
 Gareth: a customer couldn't raise anything once the 48-hour dispute window had closed, though we promise a 12-month / 12,000-mile warranty. Brad chose to keep the 48-hour dispute and add a **warranty claim**, open for 12 months after the job. Full detail is in `docs/tasks/89-warranty-claims.md`.

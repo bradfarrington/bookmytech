@@ -12,6 +12,7 @@ import {
 } from "@stripe/react-stripe-js";
 import { Loader2, Lock, ShieldAlert } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
+import { MechanicChoice, type PreviousMechanicOption } from "./mechanic-choice";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 import { cn, formatPrice, vehicleLabel } from "@/lib/utils";
@@ -242,6 +243,12 @@ interface ConfirmCheckoutProps {
   priceExtras?: PriceExtraLine[];
   pricePence: number;
   preferredMechanicId?: string;
+  /**
+   * Task 90: mechanics who have finished a job for this customer. With any,
+   * the customer can offer the job to one of them first. Empty for guests and
+   * follow-on quotes.
+   */
+  previousMechanics?: PreviousMechanicOption[];
   /** A follow-on quote (Task 34): the server prices from it instead of the catalogue. */
   quoteId?: string;
   /** Task 87: the customer's air-con / stop-start answers from the price step (only those given). */
@@ -279,6 +286,7 @@ export function ConfirmCheckout({
   priceExtras,
   pricePence,
   preferredMechanicId,
+  previousMechanics = [],
   quoteId,
   carEquipment,
   availableCreditPence = 0,
@@ -290,6 +298,12 @@ export function ConfirmCheckout({
   returnedIntentSecret,
 }: ConfirmCheckoutProps) {
   const router = useRouter();
+
+  // Task 90: who the job is offered to first. Starts on the mechanic a "Book
+  // again" link asked for, when they're one of this customer's.
+  const [chosenMechanic, setChosenMechanic] = useState<string>(
+    preferredMechanicId && previousMechanics.some((m) => m.id === preferredMechanicId) ? preferredMechanicId : "",
+  );
 
   // Discount code (Task 35): what they've typed, and what the server accepted.
   const [promoInput, setPromoInput] = useState("");
@@ -675,7 +689,8 @@ export function ConfirmCheckout({
     repairNodeIds,
     repairLines,
     priceExtras,
-    preferredMechanicId,
+    // The server checks it's one of theirs again (lib/dispatch/previous-mechanics.ts).
+    preferredMechanicId: quoteId ? preferredMechanicId : chosenMechanic || undefined,
     quoteId,
     promoCode: appliedPromo ?? undefined,
     carEquipment,
@@ -957,6 +972,15 @@ export function ConfirmCheckout({
       )}
 
       {accountReady && !signedIn && <Alert tone="success">Your account is ready.</Alert>}
+
+      {!quoteId && previousMechanics.length > 0 && (
+        <MechanicChoice
+          mechanics={previousMechanics}
+          value={chosenMechanic}
+          onChange={setChosenMechanic}
+          disabled={pending}
+        />
+      )}
 
       {availableCreditPence > 0 && (
         <Alert tone="success">

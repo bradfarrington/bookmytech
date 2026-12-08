@@ -61,8 +61,7 @@ export function RebookControl({
             onChange={(e) => setSameMechanic(e.target.checked)}
             className="size-4 rounded border-border accent-brand-blue"
           />
-          Same mechanic if available
-          {mechanicName ? ` (${mechanicName})` : ""}
+          {mechanicName ? `Offer it to ${mechanicName} first` : "Offer it to the same mechanic first"}
         </label>
       )}
     </div>

@@ -9,6 +9,7 @@ import { renderSmsTemplate } from "@/lib/sms/render-template";
 import { ALL_DAY_SLOT, formatBookingSlot, formatBookingWhen, isFlexibleBooking } from "@/lib/slots";
 import { formatJobNumber, shortPersonName } from "@/lib/utils";
 import { placeBookingHoldOnAccept } from "@/lib/payments/booking-hold";
+import { dispatchBooking, releaseReservation } from "@/lib/dispatch/dispatch";
 
 // Accepting and declining a job offer, shared by the website's server actions
 // (app/actions/job-offers.ts) and the mechanic app's route handlers
@@ -206,7 +207,7 @@ export async function declineOfferFor(mechanicId: string, offerId: string): Prom
 
   const { data: offer } = await admin
     .from("job_offers")
-    .select("id, mechanic_id, response")
+    .select("id, booking_id, mechanic_id, response")
     .eq("id", offerId)
     .maybeSingle();
 
@@ -223,6 +224,25 @@ export async function declineOfferFor(mechanicId: string, offerId: string): Prom
     .update({ response: "declined", responded_at: new Date().toISOString() })
     .eq("id", offerId)
     .is("response", null);
+
+  // Task 90: the customer's chosen mechanic saying no ends their reservation
+  // there and then — the job goes to everyone now, not when the 2 hours are up.
+  const { data: booking } = await admin
+    .from("bookings")
+    .select("id, status, mechanic_id, preferred_mechanic_id, preferred_offer_until, preferred_released_at")
+    .eq("id", offer.booking_id)
+    .maybeSingle();
+  if (
+    booking &&
+    booking.status === "sourcing_mechanic" &&
+    !booking.mechanic_id &&
+    booking.preferred_mechanic_id === mechanicId &&
+    booking.preferred_offer_until &&
+    !booking.preferred_released_at &&
+    (await releaseReservation(admin, booking.id, "declined"))
+  ) {
+    await dispatchBooking(booking.id);
+  }
 
   revalidatePath("/mechanic/jobs");
   return { ok: true };

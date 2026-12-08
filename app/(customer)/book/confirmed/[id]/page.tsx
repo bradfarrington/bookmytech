@@ -9,6 +9,7 @@ import { groupRepairLines, repairLinesFor, type BookingRepairRow } from "@/lib/b
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { BookingTracker, type BookingMechanic } from "./_components/booking-tracker";
+import { customerReservation } from "@/lib/dispatch/previous-mechanics";
 import { RescheduleProposal } from "@/components/customer/reschedule-proposal";
 import { RescheduleRequest } from "@/components/customer/reschedule-request";
 import { QuoteProposal } from "@/components/customer/quote-proposal";
@@ -35,11 +36,14 @@ export default async function ConfirmedPage({ params }: ConfirmedPageProps) {
 
   const { data: booking } = await supabase
     .from("bookings")
-    .select("id, job_number, vehicle_reg, vehicle_make, vehicle_model, scheduled_at, slot_window, candidate_days, created_at, total_pence, customer_name, customer_email, address_line_1, status, mechanic_id, reschedule_status, reschedule_proposed_at, reschedule_note, reschedule_proposed_by, reschedule_proposed_window, repair_node_id, repair_description")
+    .select("id, job_number, vehicle_reg, vehicle_make, vehicle_model, scheduled_at, slot_window, candidate_days, created_at, total_pence, customer_name, customer_email, address_line_1, status, mechanic_id, reschedule_status, reschedule_proposed_at, reschedule_note, reschedule_proposed_by, reschedule_proposed_window, repair_node_id, repair_description, preferred_mechanic_id, preferred_offer_until, preferred_released_at")
     .eq("id", id)
     .single();
 
   if (!booking) notFound();
+
+  // Task 90: their chosen mechanic has it to themselves for now.
+  const reservation = await customerReservation(supabase, booking);
 
   // The job lines of a multi-job booking (Task 24). A separate query rather
   // than an embed so the page still renders before migration 0055 exists —
@@ -160,7 +164,8 @@ export default async function ConfirmedPage({ params }: ConfirmedPageProps) {
         bookingId={booking.id}
         status={booking.status}
         mechanic={mechanic}
-        createdAt={booking.created_at}
+        createdAt={booking.preferred_released_at ?? booking.created_at}
+        reservation={reservation}
       />
 
       {/* Booking summary */}

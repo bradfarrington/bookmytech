@@ -17,6 +17,9 @@ import { liveOfferSummariesFor } from "@/lib/mechanics/offer-summaries";
 //
 // There is no expiry to count down against. Offers are broadcast and
 // first-to-accept (0008); one ends when somebody accepts, not on a timer.
+// Task 90 (added fields): `askedForYou` when a repeat customer chose this
+// mechanic, and `reservedForYouUntil` (ISO) while only they have it. When that
+// passes the offer stays live; it's just open to everyone else too.
 // `offeredAt` is there for "offered 2 min ago".
 
 export async function GET(request: Request): Promise<Response> {

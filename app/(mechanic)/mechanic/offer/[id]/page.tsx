@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { CheckCircle2, ArrowLeft } from "lucide-react";
+import { CheckCircle2, ArrowLeft, UserCheck } from "lucide-react";
+import { reservationActive } from "@/lib/dispatch/preferred-window";
 import { createClient } from "@/lib/supabase/server";
 import { geocodePostcode, haversineMiles, type LatLng } from "@/lib/geo/postcodes";
 import { bookingPayoutPence } from "@/lib/earnings";
@@ -47,7 +48,7 @@ export default async function OfferPage({ params }: PageProps) {
       `id, response, mechanic_id, offered_at,
        booking:bookings(id, vehicle_reg, vehicle_make, vehicle_model, area, postcode,
          scheduled_at, slot_window, candidate_days, total_pence, commission_rate, mechanic_payout_pence, mechanic_take_home_pence, stripe_fee_pence, discount_pence, credit_applied_pence, special_instructions,
-         repair_description)`,
+         repair_description, preferred_mechanic_id, preferred_offer_until, preferred_released_at)`,
     )
     .eq("id", id)
     .maybeSingle();
@@ -104,9 +105,22 @@ export default async function OfferPage({ params }: PageProps) {
         credit_applied_pence: number | null;
         special_instructions: string | null;
         repair_description: string | null;
+        preferred_mechanic_id: string | null;
+        preferred_offer_until: string | null;
+        preferred_released_at: string | null;
       }
     | null;
   if (!booking) notFound();
+
+  // Task 90: a repeat customer chose this mechanic. While the reservation runs
+  // nobody else has the offer; say until when.
+  const askedForYou = booking.preferred_mechanic_id === user.id;
+  const reservedUntil =
+    askedForYou && reservationActive(booking, new Date()) && booking.preferred_offer_until
+      ? new Date(booking.preferred_offer_until)
+          .toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Europe/London" })
+          .replace(" ", "")
+      : null;
 
   // Every job of a multi-job booking (Task 24). A mechanic must see all of
   // them BEFORE accepting, which "Mechanics read offered booking repairs"
@@ -145,6 +159,18 @@ export default async function OfferPage({ params }: PageProps) {
         </Link>
         <span className="text-sm font-semibold text-text-muted">New job offer</span>
       </header>
+
+      {askedForYou && (
+        <div className="mx-4 mb-2 flex items-start gap-2.5 rounded-xl border border-brand-blue/20 bg-blue-50 px-4 py-3">
+          <UserCheck size={18} className="mt-0.5 shrink-0 text-brand-blue" aria-hidden />
+          <p className="text-sm text-text-primary">
+            <span className="font-semibold">A previous customer asked for you.</span>{" "}
+            {reservedUntil
+              ? `Only you have this job until ${reservedUntil}. After that it goes to other mechanics nearby.`
+              : "It's now open to other mechanics too."}
+          </p>
+        </div>
+      )}
 
       <OfferScreen
         offerId={offer.id}

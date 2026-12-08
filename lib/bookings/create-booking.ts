@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { isPreviousMechanic } from "@/lib/dispatch/previous-mechanics";
 import { bookingRepairRows } from "@/lib/bookings/repair-lines";
 import { parseInfoSheet } from "@/lib/catalogue/products";
 import { sendEmail } from "@/lib/email/send";
@@ -352,7 +353,16 @@ export async function createBooking(
     : custom
       ? (custom.vehicle_model ?? input.vehicleModel ?? null)
       : (input.vehicleModel ?? null);
-  const preferredMechanicId = followOn ? followOn.origin.mechanic_id : custom ? null : (input.preferredMechanicId ?? null);
+  // Task 90: a customer may only ask for a mechanic who has finished a job for
+  // them. Anything else is dropped (not refused): the booking goes to everyone,
+  // exactly as if nobody had been chosen. A follow-on goes to the mechanic who
+  // quoted it, as before.
+  const askedFor = !followOn && !custom && customerId ? (input.preferredMechanicId ?? null) : null;
+  const preferredMechanicId = followOn
+    ? followOn.origin.mechanic_id
+    : askedFor && (await isPreviousMechanic(createAdminClient(), customerId!, askedFor))
+      ? askedFor
+      : null;
   // The mechanic reads what was quoted with the customer's own instructions.
   const specialInstructions =
     [input.specialInstructions?.trim(), custom?.details ? `Quoted work: ${custom.details}` : null]

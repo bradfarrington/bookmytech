@@ -1,10 +1,11 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { geocodePostcode, outwardCode } from "@/lib/geo/postcodes";
-import { coversJob, isSuspendedNow } from "@/lib/dispatch/eligibility";
+import { coversJob, isSuspendedNow, type JobLocation } from "@/lib/dispatch/eligibility";
 import { ANDROID_OFFERS_CHANNEL } from "@/lib/push/format";
 import { sendPushToMechanic } from "@/lib/push/send";
 import { formatBookingWhen } from "@/lib/slots";
+import { preferredOfferUntil, reservationDue } from "@/lib/dispatch/preferred-window";
 
 // Broadcast dispatch (Task 05 Stage 2). Offers a booking to EVERY eligible
 // online mechanic at once — first to accept wins (see app/actions/job-offers.ts).
@@ -123,14 +124,24 @@ export async function dispatchBooking(bookingId: string): Promise<DispatchResult
 
   const { data: booking } = await admin
     .from("bookings")
-    .select("id, postcode, area, status, mechanic_id, preferred_mechanic_id")
+    .select("id, postcode, area, status, mechanic_id, preferred_mechanic_id, preferred_offer_until, preferred_released_at, scheduled_at")
     .eq("id", bookingId)
-    .single();
+    .single<DispatchBooking>();
 
   // Only dispatch a fresh, unassigned booking.
   if (!booking || booking.mechanic_id || booking.status !== "sourcing_mechanic") {
     return { offered: 0, usedFallback: false };
   }
+
+  const jobCoords = await geocodePostcode(booking.postcode);
+  // Derive the district ourselves rather than trusting bookings.area: the SQL
+  // trigger splits on a space, so a postcode typed without one ("NG127GG")
+  // lands in `area` whole and could never equal a mechanic's district.
+  const jobArea = outwardCode(booking.postcode ?? "") || booking.area || "";
+
+  // A repeat customer's chosen mechanic has it to themselves first (Task 90).
+  const reserved = await reserveForPreferred(admin, booking, { coords: jobCoords, area: jobArea });
+  if (reserved) return reserved;
 
   const { data: mechanics } = await admin
     .from("mechanics")
@@ -144,12 +155,6 @@ export async function dispatchBooking(bookingId: string): Promise<DispatchResult
   if (!mechanics?.length) return { offered: 0, usedFallback: false };
 
   const now = Date.now();
-
-  const jobCoords = await geocodePostcode(booking.postcode);
-  // Derive the district ourselves rather than trusting bookings.area: the SQL
-  // trigger splits on a space, so a postcode typed without one ("NG127GG")
-  // lands in `area` whole and could never equal a mechanic's district.
-  const jobArea = outwardCode(booking.postcode ?? "") || booking.area || "";
   let usedFallback = !jobCoords;
 
   const eligible: string[] = [];
@@ -179,28 +184,9 @@ export async function dispatchBooking(bookingId: string): Promise<DispatchResult
     return { offered: 0, usedFallback };
   }
 
-  // Same-mechanic rebooking (Task 11 Stage 1): when the customer asked for their
-  // previous mechanic and that mechanic is currently eligible + online, offer
-  // the job to them ALONE — first refusal. If they don't accept, the existing
-  // 5-minute dispatch-stall escalation surfaces it to the admin (we deliberately
-  // don't auto-rebroadcast in this task). When the preferred mechanic isn't
-  // available right now, fall through to the normal broadcast.
-  const preferredId = (booking as { preferred_mechanic_id: string | null }).preferred_mechanic_id;
-  let recipients = eligible;
-  if (preferredId && eligible.includes(preferredId)) {
-    recipients = [preferredId];
-    await admin.from("booking_events").insert({
-      booking_id: bookingId,
-      event_type: "note",
-      actor_role: "system",
-      reason: "Offered exclusively to the customer's preferred mechanic (rebook).",
-      payload: { kind: "preferred_exclusive_offer", mechanic_id: preferredId },
-    });
-  }
-
   // Upsert so a re-dispatch (or a race) can't create duplicate offers — the
   // unique (booking_id, mechanic_id) constraint backs this.
-  const rows = recipients.map((mechanic_id) => ({
+  const rows = eligible.map((mechanic_id) => ({
     booking_id: bookingId,
     mechanic_id,
   }));
@@ -208,7 +194,9 @@ export async function dispatchBooking(bookingId: string): Promise<DispatchResult
   // `ignoreDuplicates` + `select` hands back ONLY the rows this call created.
   // That is who gets a push: redispatchPending re-runs this for every waiting
   // booking each time any mechanic comes online, and a mechanic who already
-  // holds the offer must not be buzzed again for it.
+  // holds the offer must not be buzzed again for it. It is also why the
+  // preferred mechanic, whose offer was made during the reservation, isn't
+  // pushed twice, and why one who DECLINED is never offered it again.
   const { data: created } = await admin
     .from("job_offers")
     .upsert(rows, { onConflict: "booking_id,mechanic_id", ignoreDuplicates: true })
@@ -216,7 +204,166 @@ export async function dispatchBooking(bookingId: string): Promise<DispatchResult
 
   await notifyNewOffers(admin, booking.id, (created ?? []) as NewOffer[]);
 
-  return { offered: recipients.length, usedFallback };
+  return { offered: eligible.length, usedFallback };
+}
+
+// ---------------------------------------------------------------------------
+// The chosen mechanic's reservation (Task 90)
+// ---------------------------------------------------------------------------
+//
+// Brad, 2026-12-08: a repeat customer can offer the job to one of their
+// previous mechanics. It goes to that mechanic ONLY. If they decline, or don't
+// answer within 2 hours (less when the slot is soon: preferred-window.ts), it
+// is offered to every eligible mechanic as usual, and the chosen mechanic's
+// own offer stays live alongside the rest.
+//
+// The chosen mechanic is reserved for even when OFFLINE: the offer and its
+// push reach them, and they can accept from the app. They are skipped (straight
+// to everyone) when they couldn't accept anyway: not approved, suspended, no
+// card payments on their Stripe account, or the address is outside their area.
+//
+// Replaces Task 11's rule (offered alone only while online, no time limit,
+// and a decline left the job stuck until the admin's stall alert).
+
+interface DispatchBooking {
+  id: string;
+  postcode: string | null;
+  area: string | null;
+  status: string;
+  mechanic_id: string | null;
+  preferred_mechanic_id: string | null;
+  preferred_offer_until: string | null;
+  preferred_released_at: string | null;
+  scheduled_at: string | null;
+}
+
+/**
+ * Start or keep the reservation, returning the dispatch result while it holds;
+ * null means "go on and offer it to everyone" (no reservation, or it has just
+ * been released).
+ */
+async function reserveForPreferred(
+  admin: ReturnType<typeof createAdminClient>,
+  booking: DispatchBooking,
+  job: JobLocation,
+): Promise<DispatchResult | null> {
+  const preferredId = booking.preferred_mechanic_id;
+  if (!preferredId || booking.preferred_released_at) return null;
+
+  const now = new Date();
+
+  // Already running: nothing to do (the offer and its push went out when it
+  // started) — unless the chosen mechanic has already answered their offer.
+  // That happens when they accepted and then dropped the job, or the customer
+  // asked for someone else: the booking is back here, and holding it for them
+  // again would leave it with nobody.
+  if (booking.preferred_offer_until) {
+    if (reservationDue(booking, now)) {
+      await releaseReservation(admin, booking.id, "no_answer");
+      return null;
+    }
+    const { data: theirs } = await admin
+      .from("job_offers")
+      .select("response")
+      .eq("booking_id", booking.id)
+      .eq("mechanic_id", preferredId)
+      .maybeSingle();
+    if (theirs?.response) {
+      await releaseReservation(admin, booking.id, theirs.response === "declined" ? "declined" : "ended");
+      return null;
+    }
+    return { offered: 1, usedFallback: false };
+  }
+
+  // Starting one. Can the chosen mechanic take it at all?
+  const { data: m } = await admin
+    .from("mechanics")
+    .select("id, base_postcode, service_radius_miles, is_suspended, suspended_until, approved_at, stripe_charges_enabled")
+    .eq("id", preferredId)
+    .maybeSingle();
+  const coverage = m ? await coversJob(m as MechanicRow, job) : { inRange: false, usedFallback: false };
+  const able = !!m?.approved_at && !!m.stripe_charges_enabled && !isSuspendedNow(m as MechanicRow, now.getTime()) && coverage.inRange;
+  const until = preferredOfferUntil(now, booking.scheduled_at);
+
+  if (!able || !until) {
+    await releaseReservation(admin, booking.id, !until ? "slot_too_soon" : "unavailable");
+    return null;
+  }
+
+  // Claim it atomically: only the first dispatch of this booking starts it, so
+  // a race with redispatchPending can't push the mechanic twice.
+  const { data: started } = await admin
+    .from("bookings")
+    .update({ preferred_offer_until: until.toISOString() })
+    .eq("id", booking.id)
+    .is("preferred_offer_until", null)
+    .is("preferred_released_at", null)
+    .select("id")
+    .maybeSingle();
+  if (!started) return { offered: 1, usedFallback: false };
+
+  const { data: created } = await admin
+    .from("job_offers")
+    .upsert([{ booking_id: booking.id, mechanic_id: preferredId }], {
+      onConflict: "booking_id,mechanic_id",
+      ignoreDuplicates: true,
+    })
+    .select("id, mechanic_id");
+
+  await admin.from("booking_events").insert({
+    booking_id: booking.id,
+    event_type: "note",
+    actor_role: "system",
+    reason: `Offered only to the customer's chosen mechanic until ${formatClock(until)}. Then it goes to every eligible mechanic.`,
+    payload: { kind: "preferred_exclusive_offer", mechanic_id: preferredId, until: until.toISOString() },
+  });
+
+  await notifyNewOffers(admin, booking.id, (created ?? []) as NewOffer[], "A previous customer asked for you");
+  return { offered: 1, usedFallback: coverage.usedFallback };
+}
+
+export type ReleaseReason = "declined" | "no_answer" | "unavailable" | "slot_too_soon" | "ended";
+
+const RELEASE_WORDING: Record<ReleaseReason, string> = {
+  declined: "The customer's chosen mechanic declined.",
+  no_answer: "The customer's chosen mechanic didn't answer in time.",
+  unavailable: "The customer's chosen mechanic can't take jobs right now (suspended, no card payments, or out of area).",
+  slot_too_soon: "The slot is too soon to hold it for the customer's chosen mechanic.",
+  ended: "The customer's chosen mechanic is no longer on this job.",
+};
+
+/**
+ * End the reservation without an acceptance. Returns false when there was none
+ * to end (already released, or never made), so callers re-dispatch only once.
+ */
+export async function releaseReservation(
+  admin: ReturnType<typeof createAdminClient>,
+  bookingId: string,
+  reason: ReleaseReason,
+): Promise<boolean> {
+  const { data: released } = await admin
+    .from("bookings")
+    .update({ preferred_released_at: new Date().toISOString() })
+    .eq("id", bookingId)
+    .is("preferred_released_at", null)
+    .select("id")
+    .maybeSingle();
+  if (!released) return false;
+  await admin.from("booking_events").insert({
+    booking_id: bookingId,
+    event_type: "note",
+    actor_role: "system",
+    reason: `${RELEASE_WORDING[reason]} Offered to every eligible mechanic.`,
+    payload: { kind: "preferred_released", reason },
+  });
+  return true;
+}
+
+/** "4:40pm", UK time. */
+function formatClock(at: Date): string {
+  return at
+    .toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Europe/London" })
+    .replace(" ", "");
 }
 
 /**

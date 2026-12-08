@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { Ban, CalendarClock, ClipboardList, Flag, MessageCircle, Phone, Scale, Search, ShieldAlert, ShieldCheck, Star } from "lucide-react";
+import { Ban, CalendarClock, ClipboardList, Flag, MessageCircle, Phone, Scale, Search, ShieldAlert, ShieldCheck, Star, UserCheck } from "lucide-react";
+import { customerReservation } from "@/lib/dispatch/previous-mechanics";
+import { reservationCopy } from "@/lib/dispatch/preferred-window";
 import { CANCELLABLE, RESCHEDULABLE } from "@/lib/bookings/manage-booking";
 import { openCancellationRequest } from "@/lib/bookings/cancellation-request";
 import { bookingStatusMeta, isPastStatus } from "@/lib/bookings/status-meta";
@@ -91,6 +93,17 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
     ? await openCancellationRequest(createAdminClient(), booking.id)
     : null;
   const messagesOpen = !!mechanic && !(CLOSED_STATUSES as readonly string[]).includes(booking.status);
+  // Task 90: their chosen mechanic has it to themselves for now.
+  const reservation =
+    booking.status === "sourcing_mechanic"
+      ? await createAdminClient()
+          .from("bookings")
+          .select("status, preferred_mechanic_id, preferred_offer_until, preferred_released_at")
+          .eq("id", booking.id)
+          .maybeSingle()
+          .then(({ data }) => (data ? customerReservation(createAdminClient(), data) : null))
+      : null;
+  const reservationText = reservation ? reservationCopy(reservation.name, reservation.until) : null;
   const detailHref = `/dashboard/bookings/${booking.id}`;
 
   const name = vehicleName(booking);
@@ -204,7 +217,11 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
           {vehicle && <Caption className="mt-1">{vehicle}</Caption>}
         </div>
 
-        {booking.status === "sourcing_mechanic" && (
+        {reservationText ? (
+          <Notice icon={UserCheck} title={reservationText.title}>
+            {reservationText.body}
+          </Notice>
+        ) : booking.status === "sourcing_mechanic" && (
           <Notice icon={Search} title="Finding you a mechanic">
             Your job has gone out to vetted mechanics near you, and the first to accept takes it. You&apos;ll get an
             email the moment one does.
@@ -361,7 +378,8 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
               repairNodeIds={booking.repairNodeIds}
               make={booking.vehicleMake}
               model={booking.vehicleModel}
-              mechanicId={booking.mechanicId}
+              // Task 90: only a mechanic who finished the job can be asked for again.
+              mechanicId={booking.status === "completed" ? booking.mechanicId : null}
               mechanicName={mechanic?.name ?? null}
             />
           </Panel>

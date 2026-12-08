@@ -6,6 +6,8 @@ import { loadCheckoutContext, type CheckoutSearchParams } from "@/lib/bookings/c
 import { contextKeyFor, readTimeParams, stepQuery } from "@/lib/bookings/step-params";
 import { partGroupName } from "@/lib/parts/quote-parts";
 import { ConfirmCheckout } from "./_components/confirm-checkout";
+import type { PreviousMechanicOption } from "./_components/mechanic-choice";
+import { previousMechanicsFor } from "@/lib/dispatch/previous-mechanics";
 import { equipmentFromParams } from "@/lib/bookings/car-equipment";
 
 // Confirm (Task 47): the last step before the booking is made. Account, discount
@@ -50,6 +52,7 @@ export default async function SlotPage({ searchParams }: SlotPageProps) {
   let customerName = "";
   let customerPhone = "";
   let sessionRole: string | null = null;
+  let previousMechanics: PreviousMechanicOption[] = [];
   if (user) {
     const { availableCreditPence: getCredit } = await import("@/lib/credits/credits");
     const [credit, { data: profile }] = await Promise.all([
@@ -62,6 +65,11 @@ export default async function SlotPage({ searchParams }: SlotPageProps) {
     sessionRole = profile?.role ?? "customer";
   }
   const bookingAsCustomer = Boolean(user) && sessionRole === "customer";
+  // Task 90: a repeat customer may offer the job to a mechanic they've used.
+  // Not on a follow-on quote: that already goes to the mechanic who quoted it.
+  if (user && bookingAsCustomer && !base.quote) {
+    previousMechanics = await previousMechanicsFor(createAdminClient(), user.id);
+  }
 
   const addressHref = `/book/address?${stepQuery(base, time)}`;
 
@@ -102,6 +110,7 @@ export default async function SlotPage({ searchParams }: SlotPageProps) {
         ]}
         pricePence={quote.breakdown.totalPence}
         preferredMechanicId={base.pref}
+        previousMechanics={previousMechanics}
         availableCreditPence={bookingAsCustomer ? availableCreditPence : 0}
         signedIn={bookingAsCustomer}
         wrongRole={Boolean(user) && !bookingAsCustomer ? (sessionRole ?? "admin") : undefined}

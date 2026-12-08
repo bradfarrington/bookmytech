@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Check, Clock, Navigation, Wrench, PartyPopper, Star } from "lucide-react";
+import { Check, Clock, Navigation, Wrench, PartyPopper, Star, UserCheck } from "lucide-react";
+import { reservationCopy } from "@/lib/dispatch/preferred-window";
 import type { LucideIcon } from "lucide-react";
 import { useStayFresh } from "@/lib/use-stay-fresh";
 
@@ -17,8 +18,15 @@ interface BookingTrackerProps {
   bookingId: string;
   status: string;
   mechanic: BookingMechanic | null;
-  /** ISO booking-creation time — drives the escalating "finding your mechanic" copy. */
+  /**
+   * When the search for a mechanic started — drives the escalating "finding
+   * your mechanic" copy. Booking creation, or (Task 90) the moment a chosen
+   * mechanic's reservation ended, so the copy doesn't jump straight to
+   * "taking a little longer" when the job has only just gone to everyone.
+   */
   createdAt: string | null;
+  /** Task 90: the customer's chosen mechanic has it to themselves until `until`. */
+  reservation?: { name: string; until: string } | null;
 }
 
 // The happy-path lifecycle, in order. cancelled / disputed are handled outside
@@ -88,7 +96,7 @@ function sourcingBanner(elapsedSec: number): { title: string; body: string; icon
   };
 }
 
-export function BookingTracker({ bookingId, status, mechanic, createdAt }: BookingTrackerProps) {
+export function BookingTracker({ bookingId, status, mechanic, createdAt, reservation = null }: BookingTrackerProps) {
   const router = useRouter();
   const terminal =
     status === "completed" || status === "cancelled" || status === "disputed";
@@ -134,8 +142,10 @@ export function BookingTracker({ bookingId, status, mechanic, createdAt }: Booki
   const elapsedSec = createdAt
     ? Math.max(0, (nowMs - new Date(createdAt).getTime()) / 1000)
     : 0;
-  const banner =
-    status === "sourcing_mechanic"
+  const reserved = status === "sourcing_mechanic" && reservation && new Date(reservation.until).getTime() > nowMs;
+  const banner = reserved
+    ? { ...reservationCopy(reservation.name, reservation.until), icon: UserCheck }
+    : status === "sourcing_mechanic"
       ? sourcingBanner(elapsedSec)
       : (BANNERS[status] ?? BANNERS.sourcing_mechanic);
   const live = status === "en_route" || status === "in_progress";

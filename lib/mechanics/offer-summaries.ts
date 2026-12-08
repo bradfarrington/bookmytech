@@ -4,6 +4,7 @@ import { bookingPayoutPence } from "@/lib/earnings";
 import { geocodePostcode, haversineMiles, outwardCode } from "@/lib/geo/postcodes";
 import { repairLinesFor, type BookingRepairRow } from "@/lib/bookings/repair-lines";
 import { ALL_DAY_SLOT, formatBookingWhen } from "@/lib/slots";
+import { reservationActive } from "@/lib/dispatch/preferred-window";
 
 // What a mechanic may know about a job BEFORE accepting it — the mechanic app's
 // offer cards (GET /api/mobile/v1/mechanic/offers).
@@ -43,6 +44,13 @@ export interface OfferSummary {
   /** The mechanic's take-home, after commission. */
   payoutPence: number;
   specialInstructions: string | null;
+  /** Task 90 (added): a repeat customer of this mechanic's chose them for this job. */
+  askedForYou: boolean;
+  /**
+   * Task 90 (added): only this mechanic has the offer until then (ISO); after
+   * it, every eligible mechanic does too. Null once it's open to everyone.
+   */
+  reservedForYouUntil: string | null;
 }
 
 interface OfferedBooking {
@@ -66,10 +74,13 @@ interface OfferedBooking {
   repair_node_id: string | null;
   repair_description: string | null;
   vehicle_raw_duration_hours: number | string | null;
+  preferred_mechanic_id: string | null;
+  preferred_offer_until: string | null;
+  preferred_released_at: string | null;
 }
 
 const BOOKING_COLUMNS =
-  "id, vehicle_reg, vehicle_make, vehicle_model, area, postcode, scheduled_at, slot_window, candidate_days, total_pence, commission_rate, mechanic_payout_pence, mechanic_take_home_pence, stripe_fee_pence, discount_pence, credit_applied_pence, special_instructions, repair_node_id, repair_description, vehicle_raw_duration_hours";
+  "id, vehicle_reg, vehicle_make, vehicle_model, area, postcode, scheduled_at, slot_window, candidate_days, total_pence, commission_rate, mechanic_payout_pence, mechanic_take_home_pence, stripe_fee_pence, discount_pence, credit_applied_pence, special_instructions, repair_node_id, repair_description, vehicle_raw_duration_hours, preferred_mechanic_id, preferred_offer_until, preferred_released_at";
 
 /** The mechanic's LIVE offers, newest first. Pass `offerId` for just one. */
 export async function liveOfferSummariesFor(
@@ -135,6 +146,11 @@ export async function liveOfferSummariesFor(
         needsArrivalWindow: booking.slot_window === ALL_DAY_SLOT.window,
         payoutPence: bookingPayoutPence(booking),
         specialInstructions: booking.special_instructions?.trim() || null,
+        askedForYou: booking.preferred_mechanic_id === mechanicId,
+        reservedForYouUntil:
+          booking.preferred_mechanic_id === mechanicId && reservationActive(booking, new Date())
+            ? booking.preferred_offer_until
+            : null,
       };
     }),
   );
