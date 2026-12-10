@@ -5,7 +5,7 @@ import { coversJob, isSuspendedNow, type JobLocation } from "@/lib/dispatch/elig
 import { ANDROID_OFFERS_CHANNEL } from "@/lib/push/format";
 import { sendPushToMechanic } from "@/lib/push/send";
 import { formatBookingWhen } from "@/lib/slots";
-import { preferredOfferUntil, reservationDue } from "@/lib/dispatch/preferred-window";
+import { preferredOfferUntil, reservationActive, reservationDue } from "@/lib/dispatch/preferred-window";
 
 // Broadcast dispatch (Task 05 Stage 2). Offers a booking to EVERY eligible
 // online mechanic at once — first to accept wins (see app/actions/job-offers.ts).
@@ -412,4 +412,91 @@ export async function notifyOfferHoldersOfNewTime(bookingId: string): Promise<vo
   } catch (err) {
     console.error("[dispatch] new-time notice failed", err);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Admin "re-send open jobs" (admin overview button)
+// ---------------------------------------------------------------------------
+//
+// Brad, 2026-12-10: a button on the admin overview to push every job nobody
+// has taken back out to the network. Two things per waiting booking:
+//
+//   1. dispatchBooking — offers it to any eligible mechanic who doesn't hold it
+//      yet (came online, widened their radius, connected Stripe since), and
+//      pushes them. It also ends a chosen-mechanic reservation that is due.
+//   2. A reminder push to every mechanic ALREADY holding a live offer for it,
+//      since a push they missed or swiped away is the usual reason a job sits.
+//      Only to mechanics who are online, except the customer's chosen mechanic
+//      during their reservation, who is reserved for even when offline.
+//
+// A mechanic who declined is never offered it again (unchanged rule), and the
+// reminder is the only push a holder gets: step 1 skips them.
+
+export interface RepushResult {
+  /** Bookings still waiting for a mechanic. */
+  jobs: number;
+  /** Bookings that reached at least one mechanic. */
+  reached: number;
+  /** Mechanics reminded about an offer they already held. */
+  reminded: number;
+}
+
+export async function repushOpenJobs(actorId: string): Promise<RepushResult> {
+  const admin = createAdminClient();
+  const { data: pending } = await admin
+    .from("bookings")
+    .select("id")
+    .eq("status", "sourcing_mechanic")
+    .is("mechanic_id", null);
+
+  const result: RepushResult = { jobs: pending?.length ?? 0, reached: 0, reminded: 0 };
+  if (!pending?.length) return result;
+
+  for (const b of pending) {
+    // Snapshot who already holds a live offer BEFORE dispatching, so the
+    // mechanics dispatchBooking is about to offer it to aren't pushed twice.
+    const { data: held } = await admin
+      .from("job_offers")
+      .select("id, mechanic_id")
+      .eq("booking_id", b.id)
+      .is("response", null);
+
+    const { offered } = await dispatchBooking(b.id);
+
+    // Re-read the booking: dispatch may have released a reservation.
+    const { data: now } = await admin
+      .from("bookings")
+      .select("status, mechanic_id, preferred_mechanic_id, preferred_offer_until, preferred_released_at")
+      .eq("id", b.id)
+      .maybeSingle();
+    if (!now || now.mechanic_id || now.status !== "sourcing_mechanic") continue;
+
+    let toRemind = (held ?? []) as NewOffer[];
+    if (toRemind.length) {
+      const reservedFor =
+        now.preferred_mechanic_id && reservationActive(now, new Date()) ? now.preferred_mechanic_id : null;
+      const { data: online } = await admin
+        .from("mechanics")
+        .select("id")
+        .in("id", toRemind.map((o) => o.mechanic_id))
+        .eq("status", "online");
+      const onlineIds = new Set((online ?? []).map((m) => m.id));
+      toRemind = toRemind.filter((o) => onlineIds.has(o.mechanic_id) || o.mechanic_id === reservedFor);
+    }
+
+    await notifyNewOffers(admin, b.id, toRemind, "Job still available");
+    result.reminded += toRemind.length;
+    if (offered > 0 || toRemind.length > 0) result.reached += 1;
+
+    await admin.from("booking_events").insert({
+      booking_id: b.id,
+      event_type: "note",
+      actor_role: "admin",
+      actor_id: actorId,
+      reason: `Admin re-sent the job to the network (${toRemind.length} mechanic${toRemind.length === 1 ? "" : "s"} reminded).`,
+      payload: { kind: "admin_repush", reminded: toRemind.length },
+    });
+  }
+
+  return result;
 }

@@ -67,6 +67,7 @@ const CUSTOMER_REASSIGNED = { label: "Customer chose another mechanic", icon: Re
 
 /** Notes that mean something specific, by `payload.kind`. */
 const NOTE_META: Record<string, { label: string; icon: LucideIcon; tone: string }> = {
+  admin_repush: { label: "Re-sent to mechanics", icon: Repeat, tone: "text-brand-blue" },
   cancellation_requested: { label: "Customer asked us to cancel", icon: Flag, tone: "text-amber-600" },
   cancellation_request_dismissed: { label: "Cancellation request dismissed", icon: Flag, tone: "text-text-muted" },
 };

@@ -119,6 +119,12 @@ You are working on **Book My Tech**, a UK mobile-mechanic booking platform. This
 
 ## Current task
 
+### 📌 2026-12-10: "Re-send open jobs" button on the admin overview. Pushed.
+
+Brad asked for a button to push jobs nobody has taken back out to the network. It sits top right of `/admin`, with the count of waiting jobs. Per waiting booking, `repushOpenJobs()` in `lib/dispatch/dispatch.ts`: (1) runs `dispatchBooking`, so newly eligible mechanics get a new offer and push; (2) sends a "Job still available" push to mechanics already holding a live offer, online ones only, plus the customer's chosen mechanic during a reservation; (3) writes an `admin_repush` note on the timeline. A mechanic who declined is never re-offered. Every click pushes again; there is no throttle.
+
+**Apps:** nothing to do. The reminder is the existing `type: "offer"` push with a new title. No migration, no API change.
+
 ### 📌 2026-12-08: Offer the job to a previous mechanic first (Task 90). Pushed; migration 0098 applied 2026-12-08.
 
 A repeat customer can pick one of their previous mechanics at checkout. The job goes to that mechanic only, even if they're offline, for 2 hours. It ends at least 2 hours before the slot, and there's no reservation at all if that leaves under 30 minutes. If they decline, it goes to everyone at once. If they don't answer, the 5-minute sweep sends it to everyone. "Everyone" uses the usual criteria. A mechanic who can't take jobs (suspended, no card payments, out of area) is skipped straight away. The server now refuses a mechanic the customer has never used. Full detail is in `docs/tasks/90-offer-to-a-previous-mechanic.md`.

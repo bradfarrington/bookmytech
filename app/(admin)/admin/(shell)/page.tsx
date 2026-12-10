@@ -8,6 +8,7 @@ import {
   type UndersuppliedArea,
 } from "./_components/needs-attention";
 import { DemandChart, type DemandDatum } from "./_components/demand-chart";
+import { RepushJobsButton } from "./_components/repush-jobs-button";
 
 // Overview is always live data.
 export const dynamic = "force-dynamic";
@@ -189,6 +190,7 @@ export default async function AdminOverviewPage() {
     }));
 
   const openDisputes = bookings.filter((b) => b.status === "disputed").length;
+  const waitingJobs = bookings.filter((b) => b.status === "sourcing_mechanic" && !b.mechanic_id).length;
 
   const needsAttention: NeedsAttentionData = {
     undersuppliedAreas,
@@ -198,14 +200,17 @@ export default async function AdminOverviewPage() {
 
   return (
     <div className="space-y-6">
-      <header>
-        <Overline>Operations</Overline>
-        <h1 className="mt-1 text-3xl font-bold tracking-tight text-text-primary">
-          Welcome back, {firstName}.
-        </h1>
-        <p className="mt-1.5 text-sm text-text-muted">
-          The marketplace at a glance: live bookings, supply, and demand.
-        </p>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <Overline>Operations</Overline>
+          <h1 className="mt-1 text-3xl font-bold tracking-tight text-text-primary">
+            Welcome back, {firstName}.
+          </h1>
+          <p className="mt-1.5 text-sm text-text-muted">
+            The marketplace at a glance: live bookings, supply, and demand.
+          </p>
+        </div>
+        <RepushJobsButton waiting={waitingJobs} />
       </header>
 
       <KpiCards
