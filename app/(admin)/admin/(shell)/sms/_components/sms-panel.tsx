@@ -73,7 +73,7 @@ export function SmsPanel({
 
       <section className="space-y-3">
         <SectionHeading title="Buy credits" subtitle="Top up via secure bank payment. 10p per credit." />
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-3">
           {packages.map((p) => (
             <PackageCard key={p.credits} pkg={p} />
           ))}

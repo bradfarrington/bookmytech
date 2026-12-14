@@ -12,11 +12,11 @@ export interface CreditPackage {
   popular?: boolean;
 }
 
+// Smallest top-up is 1,000 credits (£100): Brad, 2026-12-14.
 export const CREDIT_PACKAGES: readonly CreditPackage[] = [
-  { credits: 50, pricePence: 500 },
-  { credits: 100, pricePence: 1000, popular: true },
-  { credits: 250, pricePence: 2500 },
-  { credits: 500, pricePence: 5000 },
+  { credits: 1000, pricePence: 10000, popular: true },
+  { credits: 2500, pricePence: 25000 },
+  { credits: 5000, pricePence: 50000 },
 ];
 
 export function findPackage(credits: number): CreditPackage | undefined {
