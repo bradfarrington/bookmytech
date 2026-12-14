@@ -29,3 +29,11 @@ export const LOW_CREDIT_THRESHOLD = 100;
 export function findPackage(credits: number): CreditPackage | undefined {
   return CREDIT_PACKAGES.find((p) => p.credits === credits);
 }
+
+/**
+ * Stamped on every GoCardless payment this site creates (`metadata.site`). The
+ * GoCardless account is the agency's, shared with its other systems, and every
+ * webhook endpoint receives every event, so the webhook credits only payments
+ * carrying this.
+ */
+export const GOCARDLESS_SITE_TAG = "bookmytech";

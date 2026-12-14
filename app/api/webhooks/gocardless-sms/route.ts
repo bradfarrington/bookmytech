@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { raiseTopUpInvoice } from "@/lib/sms/xero";
+import { GOCARDLESS_SITE_TAG } from "@/lib/sms/packages";
 
 // GoCardless payment-confirmed webhook (Task 13 Stage B). When a top-up payment
 // is confirmed, credits are added idempotently and (optionally) a paid Xero
@@ -78,7 +79,9 @@ export async function POST(req: NextRequest) {
 
     const payment = payData?.payments;
     const metadata = payment?.metadata ?? {};
-    if (metadata.product !== "sms_credits") continue; // not our product
+    // Every event on the (shared, agency) GoCardless account reaches every
+    // endpoint. Only payments this site's checkout created are ours.
+    if (metadata.product !== "sms_credits" || metadata.site !== GOCARDLESS_SITE_TAG) continue;
     const credits = Number(metadata.credits || 0);
     if (!credits || credits <= 0) {
       console.warn("gocardless-sms: missing/invalid credits in metadata", paymentId);
@@ -98,6 +101,18 @@ export async function POST(req: NextRequest) {
       continue;
     }
 
+    // Record the purchase first: the unique index on payment id makes a second
+    // delivery of the same event fail here, before any credits are added.
+    const { error: insertErr } = await admin.from("sms_credit_purchases").insert({
+      credits_purchased: credits,
+      amount_paid_pence: amountPaidPence,
+      gocardless_payment_id: paymentId,
+      status: "completed",
+    });
+    if (insertErr) {
+      console.error("gocardless-sms: purchase insert failed", paymentId, insertErr);
+      continue;
+    }
     // Top up the balance + re-arm the low-credit alert.
     const { data: settings } = await admin
       .from("sms_settings")
@@ -113,17 +128,6 @@ export async function POST(req: NextRequest) {
       })
       .eq("id", 1);
 
-    // Record the purchase (unique index on payment id guards races).
-    const { error: insertErr } = await admin.from("sms_credit_purchases").insert({
-      credits_purchased: credits,
-      amount_paid_pence: amountPaidPence,
-      gocardless_payment_id: paymentId,
-      status: "completed",
-    });
-    if (insertErr) {
-      console.error("gocardless-sms: purchase insert failed", paymentId, insertErr);
-      continue;
-    }
     console.log(`gocardless-sms: added ${credits} credits via payment ${paymentId}`);
 
     // Xero invoice — non-fatal. Credits are already granted.

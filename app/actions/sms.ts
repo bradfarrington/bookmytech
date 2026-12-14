@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { findPackage } from "@/lib/sms/packages";
+import { GOCARDLESS_SITE_TAG, findPackage } from "@/lib/sms/packages";
 import { sendSms } from "@/lib/sms/send-sms";
 import { SMS_TEMPLATE_BY_KEY } from "@/lib/sms/templates";
 import { clearNotificationToggleCache } from "@/lib/notifications/toggles";
@@ -90,7 +90,10 @@ export async function createCheckout(
           currency: "GBP",
           description: `${pkg.credits} SMS Credits`,
           scheme: "faster_payments",
-          metadata: { product: "sms_credits", credits: String(pkg.credits) },
+          // `site` marks this as Book My Tech's: the GoCardless account is the
+          // agency's and is shared with its other systems, which send the same
+          // `product`. The webhook credits only payments carrying it.
+          metadata: { product: "sms_credits", credits: String(pkg.credits), site: GOCARDLESS_SITE_TAG },
         },
       },
     }),
