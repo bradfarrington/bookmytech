@@ -10,6 +10,14 @@ import "server-only";
 //   XERO_CLIENT_ID, XERO_CLIENT_SECRET   custom-connection credentials
 //   XERO_CONTACT_NAME, XERO_CONTACT_EMAIL the BMT owner as the Xero contact
 //   XERO_SALES_ACCOUNT_CODE              revenue account (e.g. "200")
+//   XERO_BANK_ACCOUNT_CODE               the bank account GoCardless pays into;
+//                                        the invoice is marked paid there. Unset
+//                                        → the invoice is raised but left unpaid.
+//   XERO_LINE_AMOUNT_TYPES               "NoTax" (default: Digital Craft isn't
+//                                        VAT-registered), "Inclusive" or "Exclusive"
+//
+// The connection has no accounting.settings scope, so the bank account is named
+// by its code rather than looked up (a lookup is refused with 401).
 
 function basicAuth(id: string, secret: string): string {
   return "Basic " + Buffer.from(`${id}:${secret}`).toString("base64");
@@ -42,16 +50,10 @@ async function getTenantId(token: string): Promise<string> {
   return data[0].tenantId as string;
 }
 
-async function getBankAccountId(token: string, tenantId: string): Promise<string> {
-  const res = await fetch(
-    'https://api.xero.com/api.xro/2.0/Accounts?where=Type%3D%3D%22BANK%22%26%26Status%3D%3D%22ACTIVE%22',
-    { headers: { Authorization: `Bearer ${token}`, "Xero-Tenant-Id": tenantId, Accept: "application/json" } },
-  );
-  const data = await res.json();
-  const accounts = data?.Accounts;
-  if (!res.ok || !Array.isArray(accounts) || accounts.length === 0)
-    throw new Error(`Xero bank account fetch error: ${JSON.stringify(data)}`);
-  return accounts[0].AccountID as string;
+
+function lineAmountTypes(): "NoTax" | "Inclusive" | "Exclusive" {
+  const v = process.env.XERO_LINE_AMOUNT_TYPES?.trim();
+  return v === "Inclusive" || v === "Exclusive" ? v : "NoTax";
 }
 
 async function createInvoice(
@@ -82,7 +84,7 @@ async function createInvoice(
           Date: today,
           DueDate: today,
           CurrencyCode: "GBP",
-          LineAmountTypes: "Exclusive",
+          LineAmountTypes: lineAmountTypes(),
           Reference: paymentId,
           LineItems: [
             {
@@ -106,7 +108,7 @@ async function markPaid(
   token: string,
   tenantId: string,
   invoiceId: string,
-  bankAccountId: string,
+  bankAccountCode: string,
   amountGBP: number,
 ): Promise<void> {
   const today = new Date().toISOString().split("T")[0];
@@ -120,7 +122,7 @@ async function markPaid(
     },
     body: JSON.stringify({
       Payments: [
-        { Invoice: { InvoiceID: invoiceId }, Account: { AccountID: bankAccountId }, Amount: amountGBP, Date: today },
+        { Invoice: { InvoiceID: invoiceId }, Account: { Code: bankAccountCode }, Amount: amountGBP, Date: today },
       ],
     }),
   });
@@ -141,9 +143,13 @@ export async function raiseTopUpInvoice(
 
   const token = await getAccessToken(id, secret);
   const tenantId = await getTenantId(token);
-  const bankAccountId = await getBankAccountId(token, tenantId);
   const amountGBP = amountPaidPence / 100;
   const invoiceId = await createInvoice(token, tenantId, amountGBP, credits, paymentId);
-  await markPaid(token, tenantId, invoiceId, bankAccountId, amountGBP);
+  const bankAccountCode = process.env.XERO_BANK_ACCOUNT_CODE?.trim();
+  if (bankAccountCode) {
+    await markPaid(token, tenantId, invoiceId, bankAccountCode, amountGBP);
+  } else {
+    console.warn("[xero] XERO_BANK_ACCOUNT_CODE unset: invoice raised but not marked paid", invoiceId);
+  }
   return { skipped: false, invoiceId };
 }
