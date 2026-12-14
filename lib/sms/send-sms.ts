@@ -5,6 +5,7 @@ import { renderLowCreditEmail } from "@/emails/low-sms-credits";
 import { siteUrl } from "@/lib/utils";
 import { recordTestOutbox } from "@/lib/test-outbox";
 import { gsmFriendly } from "./templates";
+import { LOW_CREDIT_THRESHOLD } from "@/lib/sms/packages";
 
 // SMS sender — real Twilio implementation (Task 13 Stage B, sms-credits skill).
 //
@@ -18,7 +19,6 @@ import { gsmFriendly } from "./templates";
 // gate — plain read-then-write would oversend under the concurrent cron +
 // message-fallback senders.
 
-const LOW_CREDIT_THRESHOLD = 10;
 const DEFAULT_SENDER = "BookMyTech"; // alphanumeric fallback sender id
 const FALLBACK_ALERT_EMAIL = "brad@thedigicraft.co.uk";
 

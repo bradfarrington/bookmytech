@@ -15,6 +15,7 @@ import {
   sendTestSms,
   setSmsEnabled,
 } from "@/app/actions/sms";
+import { LOW_CREDIT_THRESHOLD } from "@/lib/sms/packages";
 
 export interface SmsSettings {
   smsEnabled: boolean;
@@ -42,7 +43,6 @@ const FIELD_INPUT =
   "h-11 rounded-button border border-border bg-surface-card px-3.5 text-sm text-text-primary outline-none transition focus:border-brand-blue focus:ring-4 focus:ring-brand-blue/15";
 const CARD = "rounded-2xl border border-border bg-surface-card p-5";
 
-const LOW_CREDIT_THRESHOLD = 10;
 
 export function SmsPanel({
   settings,

@@ -19,6 +19,13 @@ export const CREDIT_PACKAGES: readonly CreditPackage[] = [
   { credits: 5000, pricePence: 50000 },
 ];
 
+/**
+ * The admin is emailed once when the balance drops to this or below, and the
+ * SMS panel shows it as low. 100 gives a few days' notice at a 1,000-credit
+ * top-up (Brad, 2026-12-14; was 10).
+ */
+export const LOW_CREDIT_THRESHOLD = 100;
+
 export function findPackage(credits: number): CreditPackage | undefined {
   return CREDIT_PACKAGES.find((p) => p.credits === credits);
 }
