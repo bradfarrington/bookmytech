@@ -731,3 +731,56 @@ describe("isSameVariantJob", () => {
     expect(isSameVariantJob("1E05001991WV1", "Renew the starter motor", null)).toBe(true);
   });
 });
+
+describe("asQuoteOnly (no repair times for the vehicle)", () => {
+  it("strips every price and flags each bookable row as a quote", async () => {
+    const { asQuoteOnly } = await import("./catalogue");
+    const out = asQuoteOnly([
+      { id: "g1", description: "Brakes", kind: "group", billedHours: null, pricePence: null },
+      {
+        id: "r1",
+        description: "Renew front pads",
+        kind: "repair",
+        billedHours: 1.2,
+        pricePence: 7200,
+        partsPence: 4000,
+        totalPence: 11200,
+        partsEstimated: true,
+        genartIds: [402],
+      },
+      {
+        id: "p:diag",
+        description: "Diagnostic",
+        kind: "repair",
+        billedHours: 1,
+        pricePence: 6000,
+        productId: "diag",
+        productCategory: "diagnostics",
+        summary: "Finds the fault",
+        fixedPrice: true,
+        durationHours: 1,
+        oil: null,
+      },
+    ]);
+    expect(out[0]).toEqual({ id: "g1", description: "Brakes", kind: "group", billedHours: null, pricePence: null });
+    expect(out[1]).toEqual({
+      id: "r1",
+      description: "Renew front pads",
+      kind: "repair",
+      billedHours: null,
+      pricePence: null,
+      needsQuote: true,
+    });
+    expect(out[2]).toEqual({
+      id: "p:diag",
+      description: "Diagnostic",
+      kind: "repair",
+      billedHours: null,
+      pricePence: null,
+      productId: "diag",
+      productCategory: "diagnostics",
+      summary: "Finds the fault",
+      needsQuote: true,
+    });
+  });
+});

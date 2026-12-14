@@ -19,9 +19,11 @@ interface VehicleBannerProps {
   description: string;
   /** DVLA's make, to seed the picker. */
   make?: string | null;
+  /** No repair times for this car: every job is priced by our team (2026-12-14). */
+  quoteOnly?: boolean;
 }
 
-export function VehicleBanner({ reg, description, make }: VehicleBannerProps) {
+export function VehicleBanner({ reg, description, make, quoteOnly }: VehicleBannerProps) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
 
@@ -56,7 +58,16 @@ export function VehicleBanner({ reg, description, make }: VehicleBannerProps) {
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-blue-50/60 px-3.5 py-2.5 text-[13px] text-text-secondary">
       <Wrench size={14} className="shrink-0 text-brand-blue" />
       <span>
-        Repair times matched to your <span className="font-semibold">{description}</span>
+        {quoteOnly ? (
+          <>
+            Our team prices jobs on your <span className="font-semibold">{description}</span>{" "}
+            by hand. Pick one and we&apos;ll email you a quote
+          </>
+        ) : (
+          <>
+            Repair times matched to your <span className="font-semibold">{description}</span>
+          </>
+        )}
       </span>
       <button
         type="button"

@@ -51,6 +51,16 @@ function includesParts(node: CatalogueNode): boolean {
  * The caption's parts note: whether the price includes parts, and whether any
  * of them is estimated for this car because no supplier listed it (Task 72).
  */
+/**
+ * A job on a vehicle with no repair times (2026-12-14): listed with no hours
+ * and no price, and booked by quote request only.
+ */
+function quoteOnlyRow(node: CatalogueNode): boolean {
+  return node.needsQuote === true && node.pricePence == null;
+}
+
+const QUOTE_ONLY_CAPTION = "Priced by our team for your vehicle";
+
 function partsNote(node: CatalogueNode): string {
   if (node.needsQuote) return " · parts priced by our team";
 
@@ -185,7 +195,9 @@ export function RepairRows({
                       {row.name}
                     </p>
                     <p className="mt-0.5 text-xs text-text-muted">
-                      {single
+                      {single && quoteOnlyRow(row.options[0])
+                        ? `Combined repair · ${QUOTE_ONLY_CAPTION.toLowerCase()}`
+                        : single
                         ? `Combined repair · estimated ${row.options[0].billedHours} hour${row.options[0].billedHours === 1 ? "" : "s"} on your car${partsNote(row.options[0])}`
                         : "Combined repair · choose an option"}
                     </p>
@@ -215,7 +227,7 @@ export function RepairRows({
                   <p className="text-sm font-medium text-text-primary">{node.description}</p>
                   {node.summary && <p className="mt-0.5 text-xs text-text-secondary">{node.summary}</p>}
                   <p className="mt-0.5 text-xs text-text-muted">
-                    {node.fixedPrice
+                    {quoteOnlyRow(node) ? QUOTE_ONLY_CAPTION : node.fixedPrice
                       ? `Fixed price · about ${hours} hour${hours === 1 ? "" : "s"}`
                       : `Estimated ${node.billedHours} hour${node.billedHours === 1 ? "" : "s"} at the hourly rate`}
                     {node.oil && node.oil.pence > 0 && (
@@ -223,7 +235,7 @@ export function RepairRows({
                         {" · "}includes engine oil, {node.oil.litres} L
                       </>
                     )}
-                    {partsNote(node)}
+                    {!quoteOnlyRow(node) && partsNote(node)}
                   </p>
                 </div>
                 {bookButton(node)}
@@ -235,9 +247,15 @@ export function RepairRows({
               <div className="min-w-0">
                 <p className="text-sm font-medium text-text-primary">{row.node.description}</p>
                 <p className="mt-0.5 text-xs text-text-muted">
-                  Estimated {row.node.billedHours} hour
-                  {row.node.billedHours === 1 ? "" : "s"} on your car
-                  {partsNote(row.node)}
+                  {quoteOnlyRow(row.node) ? (
+                    QUOTE_ONLY_CAPTION
+                  ) : (
+                    <>
+                      Estimated {row.node.billedHours} hour
+                      {row.node.billedHours === 1 ? "" : "s"} on your car
+                      {partsNote(row.node)}
+                    </>
+                  )}
                 </p>
               </div>
               {bookButton(row.node)}

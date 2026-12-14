@@ -23,8 +23,14 @@ import { getHourlyRatePence } from "@/lib/pricing/calculate";
 import type { CatalogueVehicle } from "./catalogue";
 import { makesMatch } from "./make-match";
 import { getCarTypeNode, getMakeWithModels, getMakes, getModelWithTypes, getRepairtimeTypeId } from "./tree";
-import { cacheRegKey, clearNegativeCache, deriveModelLabel } from "./vehicle";
-import type { HpTreeNode } from "./types";
+import {
+  cacheRegKey,
+  clearNegativeCache,
+  deriveModelLabel,
+  scoreCandidate,
+  type VehicleDetailsInput,
+} from "./vehicle";
+import type { HpCarType, HpTreeNode } from "./types";
 
 // ---------------------------------------------------------------------------
 // The flattened picker shapes.
@@ -172,6 +178,59 @@ export async function listTypes(modelId: number): Promise<PickerType[] | null> {
 export { makesMatch, normaliseMake } from "./make-match";
 
 // ---------------------------------------------------------------------------
+// The engine guard.
+// ---------------------------------------------------------------------------
+
+/**
+ * Does the chosen TYPE fit the engine DVLA holds for the reg?
+ *
+ * The make guard alone let a Vauxhall Adam 1.0 petrol be saved against a
+ * Vauxhall Movano 2.2 diesel — same make, so it passed — and because a manual
+ * row never expires, every customer who entered that plate was priced for the
+ * wrong car for three months (DP24LDD, set 2026-09-03, found 2026-12-14).
+ *
+ * This applies the SAME hard gates the automatic matcher uses
+ * (`scoreCandidate`): engine size within 100cc, and fuel family (with its
+ * hybrid handling). Year is deliberately left out. It never disqualifies in
+ * the matcher either, and DVLA's year trails production windows often enough
+ * that refusing on it would block genuine corrections. A side DVLA doesn't
+ * report, or HaynesPro doesn't (an EV's capacity is 0), doesn't gate. Pure —
+ * unit-tested.
+ */
+export function engineMatchesDvla(
+  type: HpTreeNode,
+  details: Pick<VehicleDetailsInput, "engineCapacity" | "fuelType">,
+): boolean {
+  const candidate: HpCarType = {
+    id: type.id,
+    capacity: type.capacity ?? null,
+    fuelType: type.fuelType ?? null,
+  };
+  return (
+    scoreCandidate(candidate, {
+      engineCapacity: details.engineCapacity ?? null,
+      fuelType: details.fuelType ?? null,
+    }) >= 0
+  );
+}
+
+/** "2.2 litre diesel", "petrol hybrid", "electric" — from DVLA's details. */
+export function describeDvlaEngine(
+  details: Pick<VehicleDetailsInput, "engineCapacity" | "fuelType">,
+): string | null {
+  const cc = details.engineCapacity;
+  const litres = typeof cc === "number" && cc > 0 ? `${(cc / 1000).toFixed(1)} litre` : null;
+  const fuel = (details.fuelType ?? "").trim().toUpperCase();
+  let fuelWord: string | null = null;
+  if (fuel === "ELECTRICITY") fuelWord = "electric";
+  else if (fuel.includes("DIESEL") && fuel.includes("ELECTRIC")) fuelWord = "diesel hybrid";
+  else if (fuel.includes("HYBRID")) fuelWord = "petrol hybrid";
+  else if (fuel) fuelWord = fuel.toLowerCase();
+  const parts = [fuelWord === "electric" ? null : litres, fuelWord].filter(Boolean);
+  return parts.length > 0 ? parts.join(" ") : null;
+}
+
+// ---------------------------------------------------------------------------
 // The correction.
 // ---------------------------------------------------------------------------
 
@@ -180,7 +239,13 @@ export type ManualVehicleResult =
   | {
       ok: false;
       /** What the app branches on. `error` is what it shows the customer. */
-      code: "type_unknown" | "vehicle_unknown" | "make_mismatch" | "no_coverage" | "unavailable";
+      code:
+        | "type_unknown"
+        | "vehicle_unknown"
+        | "make_mismatch"
+        | "engine_mismatch"
+        | "no_coverage"
+        | "unavailable";
       error: string;
     };
 
@@ -195,7 +260,7 @@ export interface ManualVehicleInput {
    * funnel prices a job before asking anyone to make an account, so the step
    * where a customer notices the wrong car is a step guests are standing on.
    * Demanding a sign-in to fix it would gate the funnel at its worst moment.
-   * What actually keeps this safe is the DVLA make guard below, which applies
+   * What actually keeps this safe is the DVLA make and engine guards below, which applies
    * to everyone; the audit row still records `resolved_at`, just without a name
    * against it. The mobile endpoint always passes a real id.
    */
@@ -288,6 +353,21 @@ export async function applyManualVehicleSelection(
     };
   }
 
+  // Same make isn't enough: the engine has to be the one DVLA holds too, or a
+  // wrong pick reprices this plate for everyone, permanently.
+  if (!engineMatchesDvla(type, details)) {
+    const engine = describeDvlaEngine(details);
+    return {
+      ok: false,
+      code: "engine_mismatch",
+      error:
+        (engine
+          ? `DVLA has this registration down as a ${engine}, and that's not the engine you picked. `
+          : "That engine doesn't match the one DVLA holds for this registration. ") +
+        "Please pick the one that matches, or get in touch and we'll sort it for you.",
+    };
+  }
+
   // No repair-times dataset means the vehicle they just chose cannot be priced
   // at all. Refuse and leave the existing row alone: an unpriceable row would
   // break the funnel for a reg that was working a moment ago.
@@ -374,14 +454,22 @@ async function makeNameForType(type: HpTreeNode): Promise<string | null> {
 }
 
 /**
- * DVLA make for the reg. Imported dynamically: lib/dvla is "server-only" and
+ * DVLA make and engine for the reg. Imported dynamically: lib/dvla is "server-only" and
  * this module's pure helpers are unit-tested — same reason as ./vehicle.ts.
  */
-async function lookupDetails(reg: string): Promise<{ make: string | null } | null> {
+async function lookupDetails(
+  reg: string,
+): Promise<{ make: string | null; engineCapacity: number | null; fuelType: string | null } | null> {
   try {
     const { lookupVehicleAction } = await import("@/app/actions/lookup-vehicle");
     const result = await lookupVehicleAction(reg);
-    return result.ok ? { make: result.details.make ?? null } : null;
+    return result.ok
+      ? {
+          make: result.details.make ?? null,
+          engineCapacity: result.details.engineCapacity ?? null,
+          fuelType: result.details.fuelType ?? null,
+        }
+      : null;
   } catch {
     return null;
   }

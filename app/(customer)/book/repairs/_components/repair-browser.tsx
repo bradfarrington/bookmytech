@@ -133,6 +133,7 @@ export async function RepairBrowser({
         reg={reg}
         description={vehicle.description}
         make={vehicle.make}
+        quoteOnly={vehicle.quoteOnly === true}
       />
 
       {/* Keyed on the level: opening a group from a search hit lands on the

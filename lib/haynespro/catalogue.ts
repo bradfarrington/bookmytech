@@ -52,6 +52,7 @@ import {
   getRepairtimeTypeId,
 } from "./tree";
 import type { HpVehicleRef } from "./tree";
+import { getReferenceVehicle } from "./reference-vehicle";
 import { resolveVehicle } from "./vehicle";
 import {
   affinityFor,
@@ -82,6 +83,15 @@ export interface CatalogueVehicle {
    * the chosen vehicle to be of this make.
    */
   make?: string | null;
+  /**
+   * ADDITIVE (2026-12-14). True when HaynesPro has no repair times for this
+   * exact vehicle, so nothing on it can be priced online. The catalogue is
+   * still listed — taken from the admin's reference vehicle, since a node id
+   * is the same job on every car — with every bookable row flagged
+   * `needsQuote` and carrying no price. Absent otherwise. A client can use it
+   * to say "we'll price jobs on your car by hand" instead of "prices below".
+   */
+  quoteOnly?: true;
 }
 
 export interface CatalogueNode {
@@ -254,6 +264,12 @@ const NO_REPAIR_DATA: CatalogueFailure = {
 
 interface CatalogueContext extends HpVehicleRef {
   repairtimeTypeId: number;
+  /**
+   * The vehicle has no repair times of its own: `carTypeId` and
+   * `repairtimeTypeId` are the REFERENCE vehicle's, used only to list the
+   * jobs, and every bookable row goes out as a quote request (`asQuoteOnly`).
+   */
+  quoteOnly: boolean;
   vehicle: CatalogueVehicle;
   /** Hides for this model — hidden, and never walked into. Ask with id and HaynesPro's name. */
   excluded: RepairExclusionSet;
@@ -325,7 +341,22 @@ async function loadContext(
     if (isCatalogueOutage(health)) return CATALOGUE_UNAVAILABLE;
     return NOT_MATCHED;
   }
-  if (resolved.repairtimeTypeId == null) return NO_REPAIR_DATA;
+  // No repair times for this exact vehicle (a 2024 Movano, say). Rather than a
+  // dead end, list the catalogue from the reference vehicle and make every job
+  // a quote request (Brad, 2026-12-14: "they all list but they say get a
+  // quote"). The reference's times and part groups never reach the customer —
+  // asQuoteOnly strips them — they only decide which jobs exist.
+  let listing: HpVehicleRef | null =
+    resolved.repairtimeTypeId != null
+      ? { carTypeId: resolved.carTypeId, repairtimeTypeId: resolved.repairtimeTypeId }
+      : null;
+  const quoteOnly = listing == null;
+  if (!listing) {
+    const reference = await getReferenceVehicle(db);
+    const referenceTimes = await getRepairtimeTypeId(reference.carTypeId);
+    if (referenceTimes == null) return NO_REPAIR_DATA;
+    listing = { carTypeId: reference.carTypeId, repairtimeTypeId: referenceTimes };
+  }
 
   const [hourlyRatePence, excluded, overlay, combineMode, products, fuel] = await Promise.all([
     getHourlyRatePence(db),
@@ -335,14 +366,14 @@ async function loadContext(
     loadCatalogueProducts(db),
     vehicleFuelFamily(resolved.carTypeId),
   ]);
-  const repairtimeTypeId = resolved.repairtimeTypeId;
-  const carTypeId = resolved.carTypeId;
+  const { carTypeId, repairtimeTypeId } = listing;
 
   // Priced lazily and once: only a servicing product asks, and a level with
   // none never pays for the capacities read.
   let oilPromise: Promise<OilQuote | null> | null = null;
   const oilFor = () => {
-    if (!oilPromise) oilPromise = engineOilForVehicle(carTypeId, db).catch(() => null);
+    // The real car's oil, never the reference's (and unused when quoteOnly).
+    if (!oilPromise) oilPromise = engineOilForVehicle(resolved.carTypeId, db).catch(() => null);
     return oilPromise;
   };
 
@@ -370,10 +401,12 @@ async function loadContext(
     context: {
       carTypeId,
       repairtimeTypeId,
+      quoteOnly,
       vehicle: {
         description: resolved.description ?? "vehicle",
         hourlyRatePence,
         make: resolved.hpMake,
+        ...(quoteOnly ? { quoteOnly: true as const } : {}),
       },
       excluded,
       overlay,
@@ -596,6 +629,8 @@ export async function getRepairCatalogueLevel(
   const loaded = await loadContext(reg, db);
   if (!loaded.ok) return loaded;
   const { context } = loaded;
+  // Nothing on a quote-only vehicle is priced, so its parts aren't either.
+  if (context.quoteOnly) options = { ...options, priceParts: false };
 
   const requested = nodeId?.trim() ?? "";
   const level = requested || ROOT_NODE_ID;
@@ -624,7 +659,7 @@ export async function getRepairCatalogueLevel(
     // A product's price is its whole price, unless it buys NAPA parts (Task 83).
     const nodes = await composeProductLevel(context, level);
     const priced = options.priceParts ? await withLevelParts(context, nodes, new Map(), reg, db) : nodes;
-    return { ok: true, vehicle: context.vehicle, nodes: priced };
+    return { ok: true, vehicle: context.vehicle, nodes: quoteOnlyIf(context, priced) };
   }
 
   const { nodes, rawById } = await composeLevelFor(context, level, raw);
@@ -632,8 +667,47 @@ export async function getRepairCatalogueLevel(
   return {
     ok: true,
     vehicle: context.vehicle,
-    nodes: await withoutEmptyCategories(context, priced, reg, db, options.priceParts === true),
+    nodes: quoteOnlyIf(
+      context,
+      await withoutEmptyCategories(context, priced, reg, db, options.priceParts === true),
+    ),
   };
+}
+
+/**
+ * Every bookable row as a quote request, with nothing priced (2026-12-14).
+ * For a vehicle HaynesPro has no repair times for: the rows were composed on
+ * the reference vehicle, so their hours, prices and part groups are another
+ * car's and must not be shown. A product's fixed price and duration go too:
+ * the quote path can't book anything on this vehicle, so a price on the row
+ * would be a promise the next step breaks. Groups pass through untouched.
+ * Pure — unit-tested.
+ */
+export function asQuoteOnly(nodes: readonly CatalogueNode[]): CatalogueNode[] {
+  return nodes.map((node) => {
+    if (node.kind !== "repair") return node;
+    // What survives is what names and places the row; nothing that prices it.
+    const kept: CatalogueNode = {
+      id: node.id,
+      description: node.description,
+      kind: node.kind,
+      billedHours: null,
+      pricePence: null,
+      needsQuote: true,
+    };
+    if (node.bundleId !== undefined) kept.bundleId = node.bundleId;
+    if (node.bundleName !== undefined) kept.bundleName = node.bundleName;
+    if (node.optionLabel !== undefined) kept.optionLabel = node.optionLabel;
+    if (node.custom) kept.custom = node.custom;
+    if (node.productId !== undefined) kept.productId = node.productId;
+    if (node.productCategory !== undefined) kept.productCategory = node.productCategory;
+    if (node.summary !== undefined) kept.summary = node.summary;
+    return kept;
+  });
+}
+
+function quoteOnlyIf(context: CatalogueContext, nodes: CatalogueNode[]): CatalogueNode[] {
+  return context.quoteOnly ? asQuoteOnly(nodes) : nodes;
 }
 
 /** How deep a category inside a category is followed when checking it has something. */
@@ -759,7 +833,9 @@ export async function searchRepairCatalogue(
   if (!loaded.ok) return loaded;
   const rawById = new Map<string, HpRepairtimeNode>();
   const result = await runSearch(loaded.context, query, { bundles: true, rawById });
-  if (!result.ok || !options.priceParts) return result;
+  if (!result.ok) return result;
+  if (loaded.context.quoteOnly) return { ...result, hits: asQuoteOnly(result.hits) };
+  if (!options.priceParts) return result;
   return { ...result, hits: await withLevelParts(loaded.context, result.hits, rawById, reg, db) };
 }
 
@@ -783,6 +859,7 @@ export async function searchJobsForCarType(
   const context: CatalogueContext = {
     carTypeId,
     repairtimeTypeId,
+    quoteOnly: false,
     vehicle: { description: `car type ${carTypeId}`, hourlyRatePence },
     excluded: NO_EXCLUSIONS,
     overlay,

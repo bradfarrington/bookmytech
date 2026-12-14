@@ -10,8 +10,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
 // Body: { reg, carTypeId }   — carTypeId from GET /vehicle/types.
 // 200:  { ok: true, vehicle: { description, hourlyRatePence } }
 //     | { ok: false, code, error }
-//       codes: make_mismatch | no_coverage | type_unknown | vehicle_unknown |
-//              unavailable. All are requests that RAN with a negative answer.
+//       codes: make_mismatch | engine_mismatch | no_coverage | type_unknown |
+//              vehicle_unknown | unavailable. All are requests that RAN with a
+//              negative answer.
+//       The refusal carries the customer sentence TWICE, as `error` and as
+//       `message` (2026-12-14, additive). The app types this arm with
+//       `message` and shows it for any code it doesn't have its own copy for;
+//       before, only `error` was sent, so those codes rendered blank. Keep
+//       both: shipped builds read `message`, and `error` is the documented field.
 //       Only transport-level problems return `{ error }` non-2xx: 401, 415/400,
 //       429.
 //
@@ -53,10 +59,9 @@ export async function POST(request: Request): Promise<Response> {
     return apiError("Please choose your vehicle from the list.", 400);
   }
 
-  return apiOk(
-    await applyManualVehicleSelection(
-      { reg, carTypeId, callerId: auth.caller.userId },
-      createAdminClient(),
-    ),
+  const result = await applyManualVehicleSelection(
+    { reg, carTypeId, callerId: auth.caller.userId },
+    createAdminClient(),
   );
+  return apiOk(result.ok ? result : { ...result, message: result.error });
 }

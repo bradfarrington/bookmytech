@@ -119,6 +119,15 @@ You are working on **Book My Tech**, a UK mobile-mechanic booking platform. This
 
 ## Current task
 
+### 📌 2026-12-14: Cars with no repair times list every job as "Get a quote"; manual vehicle picks must match DVLA's engine. Pushed.
+
+From DP24LDD (a 2024 Vauxhall Movano) showing as a "Vauxhall Adam 1.0" on step 2. Cause: a manual pick Gareth's admin account made on 3 Sep. The picker only checked the make, and a manual pick never expires, so every customer was priced for the Adam. That row was deleted on 2026-12-14. The reg now matches the right van, which HaynesPro has no repair times for.
+
+- **No repair times → quote-only catalogue.** `loadContext` (`lib/haynespro/catalogue.ts`) used to return `no_repair_data`. It now lists the catalogue from the admin's reference vehicle and passes every bookable row through `asQuoteOnly`: `needsQuote: true`, no hours, no price, no parts. `vehicle.quoteOnly: true` is new on the tree and search responses. `quoteRepairsResult` answers such a car with `needsQuote` instead of `not_priceable`. The website banner and row captions say "priced by our team". Fixed-price products (diagnostics, inspection) are quote-only on these cars too, because the quote path can't book anything without repair times.
+- **Engine guard on manual picks.** `applyManualVehicleSelection` refuses with `engine_mismatch` when the chosen type's engine size or fuel isn't DVLA's. It uses the same hard gates as the automatic matcher (`scoreCandidate`), and doesn't check the year. `POST /api/mobile/v1/vehicle/resolve` refusals now carry `message` as well as `error`. Shipped builds read `message`, so unknown codes used to render blank.
+- **Customer app** (`bmt-customer-app`): quote-only intro and alert copy, a "Priced by our team for your vehicle" caption, and the new refusal codes. EAS build 21 of both apps (the mechanic app is a no-change build to keep build numbers level).
+- **API contract:** additive only. Old builds show the rows with "Get a quote" (they've handled `needsQuote` since 2026-11-17). Before that version, a row has no price and the price step offers a quote.
+
 ### 📌 2026-12-10: "Re-send open jobs" button on the admin overview. Pushed.
 
 Brad asked for a button to push jobs nobody has taken back out to the network. It sits top right of `/admin`, with the count of waiting jobs. Per waiting booking, `repushOpenJobs()` in `lib/dispatch/dispatch.ts`: (1) runs `dispatchBooking`, so newly eligible mechanics get a new offer and push; (2) sends a "Job still available" push to mechanics already holding a live offer, online ones only, plus the customer's chosen mechanic during a reservation; (3) writes an `admin_repush` note on the timeline. A mechanic who declined is never re-offered. Every click pushes again; there is no throttle.

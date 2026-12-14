@@ -427,7 +427,11 @@ export async function quoteRepairsResult(
       loadCatalogueOverlay(db),
       productIds.length ? loadCatalogueProducts(db) : Promise.resolve([]),
     ]);
-    if (!vehicle || vehicle.repairtimeTypeId == null) return fail;
+    if (!vehicle) return fail;
+    // No repair times for this car (2026-12-14): the catalogue lists its jobs
+    // as quote requests, so a quote that reaches here anyway (an old build, a
+    // trolley from before) is offered one too rather than a dead end.
+    if (vehicle.repairtimeTypeId == null) return { ok: false, reason: "parts_unavailable", needsQuote: true };
     const hpVehicle = { carTypeId: vehicle.carTypeId, repairtimeTypeId: vehicle.repairtimeTypeId };
 
     // A product offered for another fuel is swapped for its same-named twin
