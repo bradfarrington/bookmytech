@@ -229,6 +229,19 @@ export function toQuotableProduct(row: CatalogueProductRow): QuotableProduct {
   };
 }
 
+/**
+ * A product whose price is entirely its own: a set price, no engine oil and no
+ * NAPA parts, so nothing about it is priced for the car. Diagnostics, the
+ * pre-purchase inspections, air-con regas and the DPF cleans, as set up on
+ * 2026-12-14. Such a product can be booked even on a car HaynesPro has no
+ * repair times for, where everything else is a quote request. Pure.
+ */
+export function isSelfPricedProduct(
+  product: Pick<QuotableProduct, "pricePence" | "includesEngineOil" | "partTypes">,
+): boolean {
+  return product.pricePence != null && !product.includesEngineOil && product.partTypes.length === 0;
+}
+
 /** One block of an info sheet, as the price page and the email render it. */
 export type InfoSheetBlock =
   | { type: "heading"; text: string }

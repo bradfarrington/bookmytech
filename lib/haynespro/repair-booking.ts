@@ -44,6 +44,7 @@ import { loadCatalogueProducts } from "@/lib/catalogue/load-products";
 import { displayName, expandCatalogueItems, type CatalogueItem } from "@/lib/catalogue/overlay";
 import {
   isProductId,
+  isSelfPricedProduct,
   productUuid,
   resolveProducts,
   type OilQuote,
@@ -428,17 +429,24 @@ export async function quoteRepairsResult(
       productIds.length ? loadCatalogueProducts(db) : Promise.resolve([]),
     ]);
     if (!vehicle) return fail;
-    // No repair times for this car (2026-12-14): the catalogue lists its jobs
-    // as quote requests, so a quote that reaches here anyway (an old build, a
-    // trolley from before) is offered one too rather than a dead end.
-    if (vehicle.repairtimeTypeId == null) return { ok: false, reason: "parts_unavailable", needsQuote: true };
-    const hpVehicle = { carTypeId: vehicle.carTypeId, repairtimeTypeId: vehicle.repairtimeTypeId };
+    // No repair times for this car (2026-12-14): the catalogue lists its
+    // repairs and services as quote requests, so one that reaches here anyway
+    // (an old build, a trolley from before) is offered a quote too rather than
+    // a dead end. Products with a price all their own still book (below).
+    const quoteOnly: RepairsQuoteResult = { ok: false, reason: "parts_unavailable", needsQuote: true };
+    if (vehicle.repairtimeTypeId == null && catalogueIds.length > 0) return quoteOnly;
+    // Null only when there are no catalogue ids, so no HaynesPro job is read.
+    const hpVehicle =
+      vehicle.repairtimeTypeId != null
+        ? { carTypeId: vehicle.carTypeId, repairtimeTypeId: vehicle.repairtimeTypeId }
+        : null;
 
     // A product offered for another fuel is swapped for its same-named twin
     // for this one (Task 74), so `order` follows the swap.
-    const fuel = productIds.length ? await vehicleFuelFamily(vehicle.carTypeId) : null;
+    const fuel = productIds.length ? await vehicleFuelFamily(vehicle.carTypeId, reg) : null;
     const products = productIds.length ? resolveProducts(productIds, productRows, fuel) : [];
     if (!products) return fail;
+    if (!hpVehicle && !products.every(isSelfPricedProduct)) return quoteOnly;
     const swapped = new Map(productIds.map((id, i) => [id, products[i].id]));
     const orderIds = itemIds.map((id) => swapped.get(id) ?? id);
     const items = catalogueIds.length ? expandCatalogueItems(catalogueIds, overlay) : [];
@@ -460,7 +468,7 @@ export async function quoteRepairsResult(
       // name for the job on THIS car, not just its id (Task 77).
       const [excluded, nodes] = await Promise.all([
         excludedRepairNodeIdsForVehicle(vehicle.hpModelLabel, db),
-        getRepairNodesByIds(hpVehicle, nodeIds),
+        getRepairNodesByIds(hpVehicle!, nodeIds),
       ]);
       const byId = new Map(nodes.filter((n) => n.id != null).map((n) => [n.id as string, n]));
       const hidden = (id: string) => excluded.has(id, byId.get(id)?.description);
@@ -523,7 +531,7 @@ export async function quoteRepairsResult(
     // overlap removal; otherwise buildRepairsQuote adds the book times.
     const combined =
       nodeIds.length > 1 && combineMode === "haynespro"
-        ? await combineRepairTimes(hpVehicle, nodeIds, hourlyRatePence)
+        ? await combineRepairTimes(hpVehicle!, nodeIds, hourlyRatePence)
         : null;
 
     const quote = buildRepairsQuote({

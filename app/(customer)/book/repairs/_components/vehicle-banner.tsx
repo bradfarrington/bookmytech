@@ -60,8 +60,9 @@ export function VehicleBanner({ reg, description, make, quoteOnly }: VehicleBann
       <span>
         {quoteOnly ? (
           <>
-            Our team prices jobs on your <span className="font-semibold">{description}</span>{" "}
-            by hand. Pick one and we&apos;ll email you a quote
+            Our team prices repairs and servicing on your{" "}
+            <span className="font-semibold">{description}</span> by hand. Pick a job and
+            we&apos;ll email you a quote. Diagnostics and inspections book as normal
           </>
         ) : (
           <>

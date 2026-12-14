@@ -732,6 +732,41 @@ describe("isSameVariantJob", () => {
   });
 });
 
+describe("asQuoteOnly keeps self-priced products bookable", () => {
+  it("passes a bookable product through with its price", async () => {
+    const { asQuoteOnly } = await import("./catalogue");
+    const diag = {
+      id: "p:diag",
+      description: "Diagnostic",
+      kind: "repair" as const,
+      billedHours: 1,
+      pricePence: 5999,
+      productId: "diag",
+      productCategory: "diagnostics" as const,
+      fixedPrice: true as const,
+      durationHours: 1,
+      oil: null,
+    };
+    const service = { ...diag, id: "p:svc", productId: "svc", productCategory: "servicing" as const, genartIds: [7] };
+    const [kept, quoted] = asQuoteOnly([diag, service], new Set(["p:diag"]));
+    expect(kept).toEqual(diag);
+    expect(quoted.needsQuote).toBe(true);
+    expect(quoted.pricePence).toBeNull();
+  });
+});
+
+describe("isSelfPricedProduct", () => {
+  it("is a set price with no oil and no parts", async () => {
+    const { isSelfPricedProduct } = await import("@/lib/catalogue/products");
+    expect(isSelfPricedProduct({ pricePence: 5999, includesEngineOil: false, partTypes: [] })).toBe(true);
+    expect(isSelfPricedProduct({ pricePence: null, includesEngineOil: false, partTypes: [] })).toBe(false);
+    expect(isSelfPricedProduct({ pricePence: 9999, includesEngineOil: true, partTypes: [] })).toBe(false);
+    expect(
+      isSelfPricedProduct({ pricePence: 9999, includesEngineOil: false, partTypes: [{ genartId: 7, label: "Oil filter" }] as never }),
+    ).toBe(false);
+  });
+});
+
 describe("asQuoteOnly (no repair times for the vehicle)", () => {
   it("strips every price and flags each bookable row as a quote", async () => {
     const { asQuoteOnly } = await import("./catalogue");

@@ -31,6 +31,7 @@ import { loadCatalogueProducts } from "@/lib/catalogue/load-products";
 import {
   composeTopLevel,
   isProductCategoryId,
+  isSelfPricedProduct,
   productCategoryOf,
   productsForFuel,
   productsInCategory,
@@ -85,11 +86,13 @@ export interface CatalogueVehicle {
   make?: string | null;
   /**
    * ADDITIVE (2026-12-14). True when HaynesPro has no repair times for this
-   * exact vehicle, so nothing on it can be priced online. The catalogue is
-   * still listed — taken from the admin's reference vehicle, since a node id
-   * is the same job on every car — with every bookable row flagged
-   * `needsQuote` and carrying no price. Absent otherwise. A client can use it
-   * to say "we'll price jobs on your car by hand" instead of "prices below".
+   * exact vehicle, so repairs and services on it can't be priced online. The
+   * catalogue is still listed — taken from the admin's reference vehicle,
+   * since a node id is the same job on every car — with those rows flagged
+   * `needsQuote` and carrying no price. A product with a set price and nothing
+   * priced for the car (diagnostics, inspections, regas, DPF) keeps its price
+   * and books as normal. Absent otherwise. A client can use it to say "we'll
+   * price repairs on your car by hand" instead of "prices below".
    */
   quoteOnly?: true;
 }
@@ -364,7 +367,7 @@ async function loadContext(
     loadCatalogueOverlay(db),
     getRepairCombineMode(db),
     loadCatalogueProducts(db),
-    vehicleFuelFamily(resolved.carTypeId),
+    vehicleFuelFamily(resolved.carTypeId, reg),
   ]);
   const { carTypeId, repairtimeTypeId } = listing;
 
@@ -678,14 +681,18 @@ export async function getRepairCatalogueLevel(
  * Every bookable row as a quote request, with nothing priced (2026-12-14).
  * For a vehicle HaynesPro has no repair times for: the rows were composed on
  * the reference vehicle, so their hours, prices and part groups are another
- * car's and must not be shown. A product's fixed price and duration go too:
- * the quote path can't book anything on this vehicle, so a price on the row
- * would be a promise the next step breaks. Groups pass through untouched.
+ * car's and must not be shown. A product priced by hours, oil or parts goes
+ * the same way. The ids in `bookable` — products whose price is entirely
+ * their own (`isSelfPricedProduct`) — pass through priced, because the quote
+ * path books those without repair times. Groups pass through untouched.
  * Pure — unit-tested.
  */
-export function asQuoteOnly(nodes: readonly CatalogueNode[]): CatalogueNode[] {
+export function asQuoteOnly(
+  nodes: readonly CatalogueNode[],
+  bookable: ReadonlySet<string> = new Set(),
+): CatalogueNode[] {
   return nodes.map((node) => {
-    if (node.kind !== "repair") return node;
+    if (node.kind !== "repair" || bookable.has(node.id)) return node;
     // What survives is what names and places the row; nothing that prices it.
     const kept: CatalogueNode = {
       id: node.id,
@@ -707,7 +714,12 @@ export function asQuoteOnly(nodes: readonly CatalogueNode[]): CatalogueNode[] {
 }
 
 function quoteOnlyIf(context: CatalogueContext, nodes: CatalogueNode[]): CatalogueNode[] {
-  return context.quoteOnly ? asQuoteOnly(nodes) : nodes;
+  return context.quoteOnly ? asQuoteOnly(nodes, selfPricedIds(context)) : nodes;
+}
+
+/** The product ids on this vehicle that book at their own price, quote-only or not. */
+function selfPricedIds(context: CatalogueContext): Set<string> {
+  return new Set(context.products.map(toQuotableProduct).filter(isSelfPricedProduct).map((p) => p.id));
 }
 
 /** How deep a category inside a category is followed when checking it has something. */
@@ -834,7 +846,9 @@ export async function searchRepairCatalogue(
   const rawById = new Map<string, HpRepairtimeNode>();
   const result = await runSearch(loaded.context, query, { bundles: true, rawById });
   if (!result.ok) return result;
-  if (loaded.context.quoteOnly) return { ...result, hits: asQuoteOnly(result.hits) };
+  if (loaded.context.quoteOnly) {
+    return { ...result, hits: asQuoteOnly(result.hits, selfPricedIds(loaded.context)) };
+  }
   if (!options.priceParts) return result;
   return { ...result, hits: await withLevelParts(loaded.context, result.hits, rawById, reg, db) };
 }
