@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { PRODUCTION_DOMAIN } from "@/lib/site";
 
 // Served at /robots.txt (Next 16 metadata route — same mechanism as
 // app/manifest.ts).
@@ -29,5 +30,6 @@ export default function robots(): MetadataRoute.Robots {
         "/mechanics/resubmit/",
       ],
     },
+    sitemap: `https://${PRODUCTION_DOMAIN}/sitemap.xml`,
   };
 }

@@ -64,6 +64,11 @@ export async function createCheckout(
 
   const token = process.env.GOCARDLESS_ACCESS_TOKEN;
   if (!token) return { ok: false, error: "GoCardless is not configured." };
+  // Credits are only added by the webhook (app/api/webhooks/gocardless-sms), so
+  // without its secret a purchase would take real money and add nothing.
+  if (!process.env.GOCARDLESS_WEBHOOK_SECRET) {
+    return { ok: false, error: "Buying credits isn't set up yet: the GoCardless webhook secret is missing." };
+  }
 
   const base = gocardlessBaseUrl();
   const apiVersion = process.env.GOCARDLESS_API_VERSION || "2015-07-06";

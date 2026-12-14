@@ -119,6 +119,16 @@ You are working on **Book My Tech**, a UK mobile-mechanic booking platform. This
 
 ## Current task
 
+### 📌 2026-12-14: Go-live board, first pass (domain live on bookmytech.co.uk). Pushed.
+
+Working through the go-live Sheet ("BookMyTech go-live board", a claude.ai artifact). Done that day with Brad: MX moved to `mail.bookmytech.co.uk` (it pointed at the apex), the apex and www moved to Vercel (www 308s to the apex), `NEXT_PUBLIC_SITE_URL=https://bookmytech.co.uk` (re-added as a Config variable), Supabase Site URL and redirect URLs, Supabase SMTP through Resend, and both apps' EAS production `EXPO_PUBLIC_API_BASE_URL` set to the real domain. Code:
+
+- **Minimum-version gate.** `GET /api/mobile/v1/app-version?app=&platform=&version=` (public) answers `{ status: ok | update_available | update_required, latestVersion, storeUrl }` from `platform_settings.mobile_app_versions` (shape in `lib/mobile/app-version.ts`). No row means nothing is blocked; it fails open. Both apps check on launch and on foreground and show a full-screen "Time to update" only on `update_required`. Additive; set the setting by SQL when a minimum is needed.
+- **Supabase reset template** for the apps' resets: `supabase/templates/reset-password.html` (pasted into the dashboard). No HTML comments in it: Supabase silently falls back to its default email if it can't parse the template.
+- `sitemap.xml` (static public pages + recruiting area pages), named in robots.txt.
+- Every email has reply-to `support@bookmytech.co.uk`.
+- "Buy credits" refuses until `GOCARDLESS_WEBHOOK_SECRET` is set: credits are only added by the webhook, so a purchase would otherwise take real money and add nothing.
+
 ### 📌 2026-12-14: Cars with no repair times list every job as "Get a quote"; manual vehicle picks must match DVLA's engine. Pushed.
 
 From DP24LDD (a 2024 Vauxhall Movano) showing as a "Vauxhall Adam 1.0" on step 2. Cause: a manual pick Gareth's admin account made on 3 Sep. The picker only checked the make, and a manual pick never expires, so every customer was priced for the Adam. That row was deleted on 2026-12-14. The reg now matches the right van, which HaynesPro has no repair times for.
