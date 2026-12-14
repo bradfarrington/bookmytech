@@ -159,7 +159,7 @@ Gareth: a customer couldn't raise anything once the 48-hour dispute window had c
 
 **Mobile API, additive only:** `POST /bookings/:id/disputes` takes optional `kind: "warranty"`, `mileage` and `faultNoticedOn`. The mechanic's `GET /mechanic/disputes/:id` adds `kind`, `kindLabel`, `mileage` and `faultNoticedOn`. Old builds keep working, with one gap: a booking that has both a dispute and a claim shows neither card in an old build (`.maybeSingle()` on two rows). We're pre-launch, so this affects no real customer.
 
-### 📌 2026-12-03: No estimated card fee. Pushed; migration 0096 NOT yet applied.
+### 📌 2026-12-03: No estimated card fee. Pushed; migration 0096 applied (confirmed on the live database 2026-12-14).
 
 Gareth didn't like the job showing an estimated Stripe card fee (1.5% + 20p) and then a different real fee. His test jobs used Stripe's 4242 card, a US card charged about 3.15% + 20p, but premium, business and foreign cards would also differ in live, and each approved extra is a separate charge with its own 20p. Brad chose to **hide the estimate** (not a fixed fee, not BMT paying card fees), and to say nothing about the fee until the job is charged:
 - Until the card is charged, pay is the share before Stripe's card fee and **nothing about the fee is shown** (offer, job page, lists). Once charged, the completed job shows the real fee as its own line and takes it off, and the payouts ledger says "(after £X Stripe card fee)", as before.
@@ -167,7 +167,7 @@ Gareth didn't like the job showing an estimated Stripe card fee (1.5% + 20p) and
 - The offer screen on the website also said "Paid out 24h after"; it now says Stripe pays usually 7 days after the job.
 
 **Order to release (Brad):**
-1. **Apply `supabase/migrations/0096_take_home_no_estimate.sql`** in the Supabase SQL editor. Either order is safe (nothing errors), but until it's applied the job lists, offers and earnings still take the estimate off while the job page doesn't.
+1. ~~Apply `0096`~~ ✅ confirmed applied 2026-12-14. Either order is safe (nothing errors), but until it's applied the job lists, offers and earnings still take the estimate off while the job page doesn't.
 2. **Push and deploy the website.**
 3. **Mechanic app: build 16.** Committed and pushed in `bmt-mechanic-app` (up to `1a976cd`). Build 15 (2 Dec) was already built with the estimate, so this needs a new build; notes are in its `RELEASE_NOTES.md` and `docs/crm-commission-and-card-fee.md`. No `db:types` change (same column, same type).
 4. **Customer app:** nothing.

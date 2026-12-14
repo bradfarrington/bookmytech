@@ -26,6 +26,8 @@ export async function sendEmail({
   }
   await resend.emails.send({
     from: "Book My Tech <noreply@bookmytech.co.uk>",
+    // Replies to noreply@ go nowhere; send them to the support inbox instead.
+    replyTo: "support@bookmytech.co.uk",
     to,
     subject,
     html,
