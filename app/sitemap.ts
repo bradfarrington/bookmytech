@@ -28,16 +28,23 @@ const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/mechanic-agreement", priority: 0.2 },
 ];
 
-/** Area recruitment pages, as app/mechanics/[area-slug] serves them (paused areas 404). */
+/**
+ * Area recruitment pages (app/mechanics/[area-slug]), but only for areas an
+ * admin has set up to recruit: a slug AND a recruitment headline. Seed and
+ * pricing-zone areas ("Default", "Rural") have slugs too, and would otherwise
+ * be advertised as "Become a mechanic in Default". Paused areas 404.
+ */
 async function areaPages(): Promise<MetadataRoute.Sitemap> {
   try {
     const { data, error } = await createAdminClient()
       .from("areas")
-      .select("slug, status")
-      .neq("status", "paused");
+      .select("slug, status, recruitment_headline")
+      .neq("status", "paused")
+      .not("slug", "is", null)
+      .not("recruitment_headline", "is", null);
     if (error || !data) return [];
     return data
-      .filter((a) => a.slug)
+      .filter((a) => a.slug && a.recruitment_headline?.trim())
       .map((a) => ({ url: `${BASE}/mechanics/${a.slug}`, priority: 0.6 }));
   } catch {
     // A sitemap without the area pages beats no sitemap.
