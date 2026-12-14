@@ -119,6 +119,19 @@ You are working on **Book My Tech**, a UK mobile-mechanic booking platform. This
 
 ## Current task
 
+### 📌 2026-12-14: Go-live board, second pass (SMS buying, Xero, reset links, build 23). Pushed.
+
+Still working through the go-live Sheet. What's open is mostly the BMT owner's: Stripe live (then live keys, webhook, redeploy), the live money test (row 33), unrun flow tests (row 47), pricing sign-off (row 49, the within-24h cancellation fee is £20 live, the board said £30), and the test-data wipe just before launch (row 50). Done this pass:
+
+- **Build 23 of both apps** started 14 Dec, auto-submitted to TestFlight and Play: real domain, min-version check, notification prompt on open (`usePushRegistration(session, ready)` → `askForPushPermission` signed out, `registerForPush` signed in), iPhone only (`supportsTablet: false`). The Stripe key is fetched at launch, so Stripe going live needs no rebuild.
+- **App password resets on any device.** The Supabase Reset Password template now links to `/reset-password?token_hash={{ .TokenHash }}&app={{ .RedirectTo }}` (website page, redeems the token with `verifyOtp` on submit, signs out, points back to the app). No app change. Template pasted into Supabase 14 Dec.
+- **SMS buying works.** GoCardless webhook registered (live, Digital Craft account, which is shared with Brad's other systems). Checkout stamps `metadata.site = "bookmytech"` (`GOCARDLESS_SITE_TAG`) and the webhook credits only those; the purchase row is written before the balance moves. Packs 1,000 / 2,500 / 5,000 (smallest £100), low-credit warning at 100. 50 credits added by hand 14 Dec.
+- **Xero** on the existing "Custom App Connections" custom connection (scopes: invoices, contacts, payments; no settings). Invoices to the existing "Book My Tech" contact, account 200, `NoTax`, marked paid into bank account `XERO_BANK_ACCOUNT_CODE=001` (the code no longer lists bank accounts; that 401s). Not yet fired by a real purchase.
+- Admin alerts (`ADMIN_ALERT_EMAIL`, `ADMIN_NOTIFY_EMAIL`) go to support@ in Vercel Production. `e2e.admin@bookmytech.test` is no longer an admin on live (its password is in the repo).
+- Mechanic store wording for location: `bmt-mechanic-app/docs/store-location-declarations.md`.
+
+**For the app repos:** no schema change, no mobile API change this pass.
+
 ### 📌 2026-12-14: Go-live board, first pass (domain live on bookmytech.co.uk). Pushed.
 
 Working through the go-live Sheet ("BookMyTech go-live board", a claude.ai artifact). Done that day with Brad: MX moved to `mail.bookmytech.co.uk` (it pointed at the apex), the apex and www moved to Vercel (www 308s to the apex), `NEXT_PUBLIC_SITE_URL=https://bookmytech.co.uk` (re-added as a Config variable), Supabase Site URL and redirect URLs, Supabase SMTP through Resend, and both apps' EAS production `EXPO_PUBLIC_API_BASE_URL` set to the real domain. Code:
