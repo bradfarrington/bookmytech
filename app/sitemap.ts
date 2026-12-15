@@ -26,6 +26,7 @@ const STATIC_PAGES: { path: string; priority: number }[] = [
   { path: "/privacy", priority: 0.3 },
   { path: "/cookies", priority: 0.2 },
   { path: "/mechanic-agreement", priority: 0.2 },
+  { path: "/delete-account", priority: 0.1 },
 ];
 
 /**
