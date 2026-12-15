@@ -119,6 +119,20 @@ You are working on **Book My Tech**, a UK mobile-mechanic booking platform. This
 
 ## Current task
 
+### 📌 2026-12-15: Stripe live, fresh database, both apps submitted to both stores. Pushed.
+
+Go-live board third pass. What's open: Book My Tech onboarding the first real mechanic (proves live Stripe Connect, row 12), the live money test (row 33), unrun flow tests (row 47), store approvals, then swapping Play's production releases to build 28.
+
+- **Stripe is live.** Live publishable and secret keys (full-access standard key, Sensitive) and a live Connected-accounts webhook (`account.updated`) secret in Vercel Production; `/api/mobile/v1/config` serves `pk_live_`. Payout schedule is left to each connected account (the apps' "usually 7 days" wording came from test accounts: check the first live account's schedule).
+- **Fresh database.** Only the two admins are left from before. Deleted: all bookings and everything attached, custom quotes, test customers (incl. `e2e.admin@bookmytech.test`), both test mechanics, junk applications, leftover documents and dispute photos. Backup: `~/Downloads/bookmytech-test-data-backup-2026-12-15` (holds ID documents: delete once happy).
+- **Review accounts** (not hidden from the admin): `support+demo-customer@bookmytech.co.uk` and `support+demo-mechanic@bookmytech.co.uk` (approved, deliberately no Stripe so dispatch never offers it real jobs); passwords are in the store consoles' review notes, not the repo. Demo job **BMT-00151** (no card, B1 2JB) is assigned to the demo mechanic for reviewers; move its date forward if a review drags on. Google's pre-launch robots sign in with these and type junk into the profiles: harmless, reset when seen.
+- **New public page `/delete-account`** (Play's Data safety deletion URL; matches `lib/account/delete-account.ts` and the mechanic deletion route). In the sitemap.
+- **Storage bucket `store-review`** (public, video/mp4 only, not listable) holds the mechanic app's foreground-service video for Play. Keep it while the app is on sale. Link in `bmt-mechanic-app/docs/store-location-declarations.md`.
+- **Apps.** iOS build 26 of both apps is with Apple (manual release after approval). Android 28 of both apps (code shrinking on; the customer app needs `-dontwarn com.stripe.android.pushProvisioning.**`) is tested on an emulator and should replace 26 in Play's production review. Customer home-screen name is now "Book My Tech"; the customer booking screen no longer prices individual parts. Build numbers stay in step across both apps (build both together). Store listing answers: `docs/store-listing.md` in each app repo.
+- **Found, not fixed:** typos in service-area postcode lists (Birmingham `B35B`/`36`, Hereford `R3`/`RH4`/`RH7`–`RH9`), so those districts fall outside the area. An Android emulator (`~/.android/avd/bmtvideo`, SDK in `/opt/homebrew/share/android-commandlinetools`) is still installed for re-takes; remove once Play accepts the mechanic app.
+
+**For the app repos:** no schema change, no mobile API change.
+
 ### 📌 2026-12-14: Go-live board, second pass (SMS buying, Xero, reset links, build 23). Pushed.
 
 Still working through the go-live Sheet. What's open is mostly the BMT owner's: Stripe live (then live keys, webhook, redeploy), the live money test (row 33), unrun flow tests (row 47), pricing sign-off (row 49, the within-24h cancellation fee is £20 live, the board said £30), and the test-data wipe just before launch (row 50). Done this pass:
