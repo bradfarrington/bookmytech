@@ -119,6 +119,10 @@ You are working on **Book My Tech**, a UK mobile-mechanic booking platform. This
 
 ## Current task
 
+### 📌 2027-01-01: Fully approve a mechanic who is on 28-day grace (Task 07 follow-up). Pushed; migration 0099 applied 2027-01-01.
+
+`/admin/approvals`: an application approved with grace gets a "Fully approve" button, with a list of what's missing and a confirm step. Ends the countdown; doesn't re-send the welcome email. Both decisions are kept and shown (who gave grace, who fully approved). Also an "On grace" filter and a "Lift suspension" button on the same screen. Migrations can be applied from this Mac with the logged-in Supabase CLI (`supabase link`, then `supabase db query --linked -f <file>`). No app code work; regenerate types in both apps when convenient. Not yet clicked through in a browser.
+
 ### 📌 2026-12-15: Stripe live, fresh database, both apps submitted to both stores. Pushed.
 
 Go-live board third pass. What's open: Book My Tech onboarding the first real mechanic (proves live Stripe Connect, row 12), the live money test (row 33), unrun flow tests (row 47), store approvals, then swapping Play's production releases to build 28.

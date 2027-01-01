@@ -255,6 +255,37 @@ export async function approveApplication(
   return { ok: true };
 }
 
+/**
+ * Turn a grace approval into a full one, whatever is still missing. Ends the
+ * 28-day countdown: the enforcement cron only looks at 'approved_with_grace'.
+ * The account already exists, so nothing is provisioned or emailed again. Does
+ * NOT lift a suspension; that is its own button (liftSuspension).
+ */
+export async function fullyApproveApplication(applicationId: string): Promise<ApprovalResult> {
+  const guard = await requireAdmin();
+  if (!guard.ok) return guard;
+
+  const now = new Date().toISOString();
+  const { data, error } = await createAdminClient()
+    .from("mechanic_applications")
+    .update({
+      status: "approved",
+      grace_enforced_at: now,
+      // Its own pair, so reviewed_* still says who gave the grace approval.
+      fully_approved_at: now,
+      fully_approved_by: guard.adminId,
+    })
+    .eq("id", applicationId)
+    .eq("status", "approved_with_grace")
+    .select("id");
+  if (error) return { ok: false, error: error.message };
+  if (!data?.length)
+    return { ok: false, error: "This application isn't on a grace period any more. Refresh the page." };
+
+  revalidatePath("/admin/approvals");
+  return { ok: true };
+}
+
 export async function rejectApplication(
   applicationId: string,
   reason: string,

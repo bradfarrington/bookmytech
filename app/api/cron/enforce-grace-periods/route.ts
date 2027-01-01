@@ -2,9 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail } from "@/lib/email/send";
 import { siteUrl } from "@/lib/utils";
+import { outstandingDocTypes } from "@/lib/mechanics/grace";
 import { applySuspension } from "@/lib/mechanics/suspend";
 import { renderGracePeriodReminderEmail } from "@/emails/grace-period-reminder";
-import { MECHANIC_DOC_LABEL, type MechanicDocType } from "@/lib/onboarding/docs";
+import { MECHANIC_DOC_LABEL } from "@/lib/onboarding/docs";
 import { daysUntil } from "@/lib/onboarding/expiry";
 
 // Daily grace-period enforcement (Task 07 follow-up). Documents are no longer
@@ -33,34 +34,6 @@ interface GraceApp {
   approved_mechanic_id: string;
 }
 
-function requiredDocTypes(vatRegistered: boolean): MechanicDocType[] {
-  const base: MechanicDocType[] = [
-    "id",
-    "public_liability_insurance",
-    "trade_insurance",
-    "qualification",
-  ];
-  if (vatRegistered) base.push("vat");
-  return base;
-}
-
-async function outstandingFor(
-  admin: ReturnType<typeof createAdminClient>,
-  mechanicId: string,
-  vatRegistered: boolean,
-): Promise<MechanicDocType[]> {
-  // A doc counts as supplied once it's on file — pending admin review still
-  // counts, so a mechanic isn't punished for our verification backlog. Rejected
-  // or expired docs don't count.
-  const { data: docs } = await admin
-    .from("mechanic_documents")
-    .select("doc_type, status")
-    .eq("mechanic_id", mechanicId)
-    .in("status", ["verified", "pending_review"]);
-  const supplied = new Set((docs ?? []).map((d) => d.doc_type as MechanicDocType));
-  return requiredDocTypes(vatRegistered).filter((t) => !supplied.has(t));
-}
-
 async function runEnforcement() {
   const admin = createAdminClient();
   const nowIso = new Date().toISOString();
@@ -81,7 +54,7 @@ async function runEnforcement() {
 
   for (const app of apps as GraceApp[]) {
     const mechanicId = app.approved_mechanic_id;
-    const outstanding = await outstandingFor(admin, mechanicId, app.vat_registered);
+    const outstanding = await outstandingDocTypes(admin, mechanicId, app.vat_registered);
 
     // Everything supplied → grace fulfilled, promote to a plain approval.
     if (outstanding.length === 0) {

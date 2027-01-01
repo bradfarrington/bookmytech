@@ -3,11 +3,17 @@ import { maskTail } from "@/lib/crypto/encrypt";
 import { summarise, type ChecklistItemResult } from "@/lib/auto-screen/checks";
 import { StatusPill } from "./status-pill";
 import { VerificationChecklist } from "./verification-checklist";
-import { DetailActions } from "./detail-actions";
+import { DetailActions, type GraceState, type SuspensionState } from "./detail-actions";
 
 // `app` is the full mechanic_applications row. Typed loosely — it's a wide
 // table and this is the only consumer.
 type Application = Record<string, any>;
+
+export interface DecisionEntry {
+  label: string;
+  by: string;
+  at: string;
+}
 
 function Field({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -38,10 +44,19 @@ export function ApplicationDetail({
   app,
   items,
   bank,
+  grace,
+  suspension,
+  history,
 }: {
   app: Application;
   items: ChecklistItemResult[];
   bank: { sortCode: string | null; accountNumber: string | null };
+  /** Set only while the application is approved with grace. */
+  grace: GraceState | null;
+  /** Set only while the approved mechanic is suspended. */
+  suspension: SuspensionState | null;
+  /** Approval decisions, oldest first. */
+  history: DecisionEntry[];
 }) {
   const summary = summarise(items);
   const decided = app.status === "approved" || app.status === "approved_with_grace" || app.status === "rejected";
@@ -156,8 +171,29 @@ export function ApplicationDetail({
       </Card>
 
       {/* Actions */}
-      <Card>
-        <DetailActions applicationId={app.id} decided={decided} />
+      <Card className="space-y-3">
+        {history.length > 0 && (
+          <ul className="space-y-1 text-sm text-text-secondary">
+            {history.map((h) => (
+              <li key={h.label}>
+                <span className="font-semibold text-text-primary">{h.label}</span> by {h.by},{" "}
+                {new Date(h.at).toLocaleString("en-GB", {
+                  dateStyle: "long",
+                  timeStyle: "short",
+                  timeZone: "Europe/London",
+                })}
+              </li>
+            ))}
+          </ul>
+        )}
+        {/* Keyed so a half-finished confirm never carries over to the next applicant. */}
+        <DetailActions
+          key={app.id}
+          applicationId={app.id}
+          decided={decided}
+          grace={grace}
+          suspension={suspension}
+        />
       </Card>
     </div>
   );

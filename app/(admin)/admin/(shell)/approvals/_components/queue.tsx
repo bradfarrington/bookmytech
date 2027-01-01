@@ -18,6 +18,7 @@ const FILTERS = [
   { value: "submitted", label: "Submitted" },
   { value: "under_review", label: "Under review" },
   { value: "needs_info", label: "Needs info" },
+  { value: "approved_with_grace", label: "On grace" },
   { value: "approved", label: "Approved" },
   { value: "rejected", label: "Rejected" },
 ] as const;

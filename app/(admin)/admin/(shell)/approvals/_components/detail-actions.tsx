@@ -6,11 +6,23 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
   approveApplication,
+  fullyApproveApplication,
   rejectApplication,
   requestInfo,
 } from "@/app/actions/approvals";
+import { liftSuspension } from "@/app/actions/mechanic-admin";
 
-type Mode = "reject" | "needs_info" | null;
+type Mode = "reject" | "needs_info" | "full_approve" | null;
+
+export interface GraceState {
+  /** Labels of required documents not on file (or rejected / expired). */
+  missing: string[];
+}
+
+export interface SuspensionState {
+  mechanicId: string;
+  reason: string | null;
+}
 
 const TEXTAREA =
   "w-full rounded-button border border-border bg-surface-card px-3 py-2 text-sm text-text-primary placeholder:text-text-disabled focus:border-brand-blue focus:outline-none focus:ring-2 focus:ring-brand-blue/20";
@@ -18,10 +30,16 @@ const TEXTAREA =
 export function DetailActions({
   applicationId,
   decided,
+  grace,
+  suspension,
 }: {
   applicationId: string;
   /** True once approved/rejected — actions are hidden. */
   decided: boolean;
+  /** Set while approved with grace — the one decided state that can move on. */
+  grace: GraceState | null;
+  /** Set while the approved mechanic is suspended, for whatever reason. */
+  suspension: SuspensionState | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -42,11 +60,76 @@ export function DetailActions({
     });
   }
 
+  const suspensionPanel = suspension && (
+    <div className="space-y-2 rounded-button bg-danger/10 px-3 py-2 text-sm text-danger">
+      <p>
+        <span className="font-semibold">Suspended, so not being offered jobs.</span>{" "}
+        {suspension.reason}
+      </p>
+      <Button
+        variant="secondary"
+        disabled={pending}
+        onClick={() =>
+          run(() => liftSuspension(suspension.mechanicId), "Suspension lifted. Mechanic emailed.")
+        }
+      >
+        Lift suspension
+      </Button>
+    </div>
+  );
+
+  if (grace) {
+    const confirming = mode === "full_approve";
+    return (
+      <div className="space-y-3">
+        {suspensionPanel}
+        {grace.missing.length > 0 ? (
+          <div className="rounded-button bg-warning/10 px-3 py-2 text-sm text-warning">
+            <p className="font-semibold">Still missing:</p>
+            <ul className="list-disc pl-5">
+              {grace.missing.map((label) => (
+                <li key={label}>{label}</li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <p className="text-sm text-text-secondary">All required documents are on file.</p>
+        )}
+        {confirming && (
+          <p className="text-sm text-text-primary">
+            Approve anyway? The 28-day deadline ends, so they won&apos;t be reminded about these
+            documents or suspended for not sending them.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="primary"
+            disabled={pending}
+            onClick={() =>
+              grace.missing.length > 0 && !confirming
+                ? setMode("full_approve")
+                : run(() => fullyApproveApplication(applicationId), "Mechanic fully approved.")
+            }
+          >
+            {pending ? "Approving…" : confirming ? "Yes, fully approve" : "Fully approve"}
+          </Button>
+          {confirming && (
+            <Button variant="ghost" disabled={pending} onClick={() => setMode(null)}>
+              Cancel
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (decided) {
     return (
-      <p className="rounded-button bg-border-subtle px-3 py-2 text-center text-sm text-text-muted">
-        This application has been decided. No further actions available.
-      </p>
+      suspensionPanel || (
+        <p className="rounded-button bg-border-subtle px-3 py-2 text-center text-sm text-text-muted">
+          This application has been decided. No further actions available.
+        </p>
+      )
     );
   }
 

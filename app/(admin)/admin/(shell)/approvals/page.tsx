@@ -2,9 +2,12 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decrypt } from "@/lib/crypto/encrypt";
 import { runAutoScreen } from "@/lib/auto-screen/checks";
+import { outstandingDocTypes } from "@/lib/mechanics/grace";
+import { DOC_DEFS, MECHANIC_DOC_LABEL } from "@/lib/onboarding/docs";
 import { Overline } from "@/components/ui/overline";
 import { ApprovalsQueue, type QueueItem } from "./_components/queue";
-import { ApplicationDetail } from "./_components/detail";
+import { ApplicationDetail, type DecisionEntry } from "./_components/detail";
+import type { GraceState, SuspensionState } from "./_components/detail-actions";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +15,7 @@ const STATUS_FILTERS = [
   "submitted",
   "under_review",
   "needs_info",
+  "approved_with_grace",
   "approved",
   "rejected",
 ] as const;
@@ -94,7 +98,75 @@ export default async function AdminApprovalsPage({
         sizes,
       });
 
-      detail = { app, items, bank: { sortCode, accountNumber } };
+      const mechanicId = app.approved_mechanic_id as string | null;
+
+      // On grace: what's still missing, so the admin sees it before fully approving.
+      let grace: GraceState | null = null;
+      if (app.status === "approved_with_grace") {
+        grace = {
+          missing: mechanicId
+            ? (await outstandingDocTypes(adminClient, mechanicId, app.vat_registered)).map(
+                (t) => MECHANIC_DOC_LABEL[t],
+              )
+            : // Approved before 0029 linked applications to mechanics: all we can
+              // check is what came with the application.
+              DOC_DEFS.filter((d) => !app[d.column] && (!d.conditional || app.vat_registered)).map(
+                (d) => d.label,
+              ),
+        };
+      }
+
+      // Shown on grace AND once approved, so a suspension can be lifted either way round.
+      let suspension: SuspensionState | null = null;
+      if (mechanicId) {
+        const { data: mech } = await adminClient
+          .from("mechanics")
+          .select("is_suspended")
+          .eq("id", mechanicId)
+          .maybeSingle();
+        if (mech?.is_suspended) {
+          const { data: latest } = await adminClient
+            .from("mechanic_suspensions")
+            .select("reason")
+            .eq("mechanic_id", mechanicId)
+            .is("lifted_at", null)
+            .order("suspended_at", { ascending: false })
+            .limit(1)
+            .maybeSingle();
+          suspension = { mechanicId, reason: latest?.reason ?? null };
+        }
+      }
+
+      // Who decided what: the first decision and, after grace, the full approval.
+      const adminIds = [app.reviewed_by, app.fully_approved_by].filter(Boolean) as string[];
+      const { data: admins } = adminIds.length
+        ? await adminClient.from("profiles").select("id, full_name").in("id", adminIds)
+        : { data: [] };
+      const nameOf = (adminId: string | null) =>
+        admins?.find((a) => a.id === adminId)?.full_name || "an admin";
+      const history: DecisionEntry[] = [];
+      if (app.reviewed_at && ["approved", "approved_with_grace"].includes(app.status)) {
+        history.push({
+          label: app.grace_period_ends_at ? "Approved with 28-day grace" : "Approved",
+          by: nameOf(app.reviewed_by),
+          at: app.reviewed_at,
+        });
+        if (app.fully_approved_at) {
+          history.push({
+            label: "Fully approved",
+            by: nameOf(app.fully_approved_by),
+            at: app.fully_approved_at,
+          });
+        } else if (app.status === "approved" && app.grace_period_ends_at && app.grace_enforced_at) {
+          history.push({
+            label: "Fully approved",
+            by: "the system, once all documents were on file",
+            at: app.grace_enforced_at,
+          });
+        }
+      }
+
+      detail = { app, items, bank: { sortCode, accountNumber }, grace, suspension, history };
     }
   }
 
@@ -119,6 +191,9 @@ export default async function AdminApprovalsPage({
             app={detail.app}
             items={detail.items}
             bank={detail.bank}
+            grace={detail.grace}
+            suspension={detail.suspension}
+            history={detail.history}
           />
         ) : (
           <div className="flex min-h-[400px] items-center justify-center rounded-2xl border border-dashed border-border bg-surface-card p-8 text-center text-sm text-text-muted">
